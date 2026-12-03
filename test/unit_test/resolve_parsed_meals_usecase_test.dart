@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:opennutritracker/features/add_meal/domain/entity/meal_entity.dart';
 import 'package:opennutritracker/features/add_meal/domain/entity/meal_nutriments_entity.dart';
 import 'package:opennutritracker/features/add_meal/domain/entity/meal_portion_entity.dart';
+import 'package:opennutritracker/features/add_meal/domain/usecase/correct_food_name_usecase.dart';
 import 'package:opennutritracker/features/add_meal/domain/usecase/resolve_parsed_meals_usecase.dart';
 import 'package:opennutritracker/features/add_meal/domain/usecase/search_products_usecase.dart';
 import 'package:opennutritracker/features/add_meal/util/meal_text_parser.dart';
@@ -642,4 +643,76 @@ void main() {
       expect(fake.fullRecordLookups, hasLength(5));
     });
   });
+
+  group('a name that found nothing', () {
+    test('is searched once more as the device would spell it', () async {
+      final search = _FakeSearch(
+        off: {
+          'chicken schnitzel': [meal('Chicken Schnitzel')],
+        },
+      );
+      final respeller = _Respeller({'chicken snitzchel': 'chicken schnitzel'});
+
+      final [row] = await ResolveParsedMealsUseCase(
+        search,
+        correctFoodName: respeller,
+      ).resolve([item('chicken snitzchel', quantity: 1)], localeCode: 'en');
+
+      expect(row.isResolved, isTrue);
+      expect(row.selected!.name, 'Chicken Schnitzel');
+      expect(row.parsed.query, 'chicken schnitzel');
+      expect(row.parsed.quantity, 1);
+      expect(row.respelledFrom, 'chicken snitzchel');
+      expect(respeller.asked, ['chicken snitzchel']);
+      expect(respeller.locales, ['en']);
+    });
+
+    test('keeps what was typed when the respelling finds nothing '
+        'either', () async {
+      final respeller = _Respeller({'snitzchel': 'schnitzel'});
+
+      final [row] = await ResolveParsedMealsUseCase(
+        _FakeSearch(),
+        correctFoodName: respeller,
+      ).resolve([item('snitzchel')]);
+
+      expect(row.isResolved, isFalse);
+      expect(row.parsed.query, 'snitzchel');
+      expect(row.respelledFrom, isNull);
+      expect(respeller.asked, ['snitzchel']);
+    });
+
+    test('is the only kind asked about', () async {
+      final respeller = _Respeller({'toast': 'roast'});
+
+      final [row] = await ResolveParsedMealsUseCase(
+        _FakeSearch(
+          off: {
+            'toast': [meal('Toast')],
+          },
+        ),
+        correctFoodName: respeller,
+      ).resolve([item('toast')]);
+
+      expect(row.selected!.name, 'Toast');
+      expect(row.respelledFrom, isNull);
+      expect(respeller.asked, isEmpty);
+    });
+  });
+}
+
+/// Answers from a fixed map, and null for anything else.
+class _Respeller implements CorrectFoodNameUseCase {
+  final Map<String, String> respellings;
+  final List<String> asked = [];
+  final List<String?> locales = [];
+
+  _Respeller(this.respellings);
+
+  @override
+  Future<String?> correct(String name, {String? localeCode}) async {
+    asked.add(name);
+    locales.add(localeCode);
+    return respellings[name];
+  }
 }

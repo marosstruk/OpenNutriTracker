@@ -11,6 +11,11 @@ The feature is **off until you enable it**, and enabling it means supplying your
 the address of a server you run. The project operates no inference of its own, holds no key, and
 pays no provider.
 
+The one part that needs no setup runs entirely on the phone: on an iPhone with Apple Intelligence,
+the model built into iOS checks the offline parser's reading of a typed meal whenever no model you
+configured answers. Nothing it reads leaves the device — see
+[On the device](#on-the-device-apple-intelligence-checks-the-parser).
+
 ## Table of contents
 
 1. [The one rule that shapes everything](#the-one-rule-that-shapes-everything)
@@ -105,6 +110,7 @@ sequenceDiagram
     participant P as Deterministic parser
     participant I as Interpreter
     participant M as Model
+    participant D as Model on the device
     participant DB as Food databases
     U->>S: 2 eggs, 100g toast, black coffee
     S->>P: parse locally, always
@@ -114,6 +120,10 @@ sequenceDiagram
         I->>M: forced tool call, schema with no nutrition fields
         M-->>I: items — query, quantity, unit, portion
         I-->>S: names and amounts only
+    end
+    opt no configured model answered, and the device has Apple Intelligence
+        S->>D: the text and the parser's rows
+        D-->>S: corrected names and amounts
     end
     S->>DB: search each name
     DB-->>S: candidates, with real nutrition data
@@ -127,9 +137,10 @@ Two things in that diagram are load-bearing.
 **The parser runs first, and it runs unconditionally.** `parseMealText` is deterministic, local,
 and has no idea a model exists. If the model answers, its rows are used; if it fails for any
 reason — no key, no network, a rejected credential, a rate limit, a changed API — the parser's
-rows are used instead and the user lands on exactly the experience they had before the feature
-existed. As the source puts it: *the model is an improvement to a working feature, never a
-dependency of it.*
+rows are used instead (on an iPhone with Apple Intelligence, after the device's own model has
+[checked them](#on-the-device-apple-intelligence-checks-the-parser)) and the user lands on exactly
+the experience they had before the feature existed. As the source puts it: *the model is an
+improvement to a working feature, never a dependency of it.*
 
 An empty answer is an exception to that, and deliberately so. A model returning zero items is
 saying *there is no food here*, which is an answer, not a failure — so it is honoured. The
@@ -194,6 +205,52 @@ on the destination — Anthropic's API version or OpenRouter's metadata opt-in. 
 attribution headers are deliberately not among them: they would put the app on a public
 leaderboard as a side effect of somebody saving a key. A photo request differs only where it has
 to, in its own prompt and a picture in place of the line.
+
+### On the device: Apple Intelligence checks the parser
+
+On iOS 26 and later, on an iPhone with Apple Intelligence switched on, there is a reader between a
+configured model and the parser: Apple's on-device `SystemLanguageModel`, reached through a
+platform channel. It is asked when nothing is configured, when the configured model is paused, and
+when the configured model failed — after the failure has been classified, so a rejected key is
+still announced. Hiding the AI features (*Show AI Features* off) switches it off with everything
+else. Android has no implementation, and answers *unavailable*.
+
+**It reviews rather than reads.** It is handed the line *and the parser's rows* as a hint, to fix
+what the parser misses: foods joined by *and* or a comma, amounts written as words, household
+measures left in a food name, a row that is not food. Its instructions are its own — short rules
+and worked examples. Given the hosted models' longer rules, it put a unit and an amount on every
+row, `1 g` of apple, and dropped foods. It also writes a list of every food it sees before
+describing any of them; without that list it dropped the last food of a long line. A number and
+unit the parser read is kept even if the model loses it: one answer turned `1 l water` into a bare
+`1`. Measured on a Mac across twenty lines, it dropped no food, split what the parser kept whole,
+and kept dishes whole. It still keeps some lines that are not food, as the parser does. Each answer
+took about two seconds.
+
+**It passes the same gates as a hosted model.** It generates against `mealItemsToolSchema`,
+converted to Apple's guided-generation schema, so it has nowhere to put a nutrition value either.
+What comes back goes through `mealItemsFromJson` and `validateParsedMealItems` in Dart — checked
+against the line you typed, not the prompt built around it, so a unit that appears only in the
+parser's draft is not mistaken for one you stated. An empty answer is honoured, as from any model.
+
+**Every failure is silent.** The device either has the model or it does not, and nothing about it
+is yours to fix, so a guardrail refusal, a language it does not support, a timeout or an
+unavailable model all land on the parser's rows with no notice. When it does answer, the review
+screen says *Read by Apple Intelligence on this device* — with *instead* when a configured model
+failed first — because the confirmation step is only meaningful if you know what read the rows.
+
+**It respells a name that found nothing.** The food search has no tolerance for typos:
+`chicken snitzchel` finds nothing on Open Food Facts, `chicken schnitzel` finds two hundred. Reading
+the line keeps your spelling — asked to fix it there, the model fixed none of seven misspelt lines.
+So when a row's search comes back empty, whichever reader produced it, the model is asked one
+narrow question: how is this food name spelt? The row is searched once more under the answer, and
+says *Spelling corrected by Apple Intelligence* if that finds something. Only a respelling is
+accepted — at most one edit for every three letters — because the model also "corrects" what was
+right, and sometimes translates: `Brötchen` became `Brätchen`, `Pfannkuchn` became `Pancakes`. A
+row that matched is never asked about.
+
+Only the on-device model is used, never Private Cloud Compute, and the app's language is checked
+against the languages the model supports before anything is asked. Neither the line nor the reply
+reaches a log on either side of the channel: a failure crosses it as a code.
 
 ## A photo, end to end
 
@@ -486,6 +543,7 @@ Independent checks, not a sequence. Each one is pinned by a test that fails if i
 | Payload never logged by a client | the meal you typed, or a photo, reaching a log or an error string from a failed send | all three clients | contract test — *a failing send puts the payload in neither the error nor the log*; *a photo never reaches the error or the log either* |
 | Response body withheld on rejection | a provider's error text carrying your content back into a log | all three clients | contract test — *a rejected request does not carry the response body* |
 | Consent before storage | a credential stored, or used, before you agreed to what leaving the device means | [`ai_assist_dialog.dart`](../lib/features/settings/presentation/widgets/ai_assist_dialog.dart), [`ai_consent_screen.dart`](../lib/features/settings/presentation/widgets/ai_consent_screen.dart), [`ai_credential_storage.dart`](../lib/core/utils/ai_credential_storage.dart) | [`ai_assist_dialog_test.dart`](../test/features/settings/presentation/ai_assist_dialog_test.dart), [`ai_credential_storage_test.dart`](../test/unit_test/ai_credential_storage_test.dart) — *a credential without an agreement is not usable* |
+| Same gates on the device | the on-device model answering under looser rules than a hosted one | [`platform_on_device_meal_reader.dart`](../lib/features/add_meal/data/platform_on_device_meal_reader.dart) | [`platform_on_device_meal_reader_test.dart`](../test/unit_test/platform_on_device_meal_reader_test.dart) — *holds the reply to the same bounds as a hosted model*; *sends the shared schema in order, with no nutrition field* |
 | Plaintext destination guard | `http://` to anywhere that is not private | [`plaintext_destination_guard.dart`](../lib/core/utils/plaintext_destination_guard.dart) | [`plaintext_destination_guard_test.dart`](../test/unit_test/plaintext_destination_guard_test.dart) |
 | Address pinning after lookup | DNS answering differently the second time | same file | same test |
 | Vendor pin, fallbacks off | OpenRouter serving from a vendor the screen never named | [`meal_items_api_factory.dart`](../lib/features/add_meal/data/meal_items_api_factory.dart) | [`meal_items_api_factory_test.dart`](../test/unit_test/meal_items_api_factory_test.dart) |
@@ -524,12 +582,15 @@ address**. An IPv4-only check would never have seen where the connection actuall
 - **No inference the project runs, and no key the project holds.** You bring a credential or an
   address. The project pays nothing and is not in the request path.
 - **No nutrition number from a model**, ever — see [the one rule](#the-one-rule-that-shapes-everything).
-- **No on-device model.** The local tier is a deterministic parser, not a small model.
+- **No model of its own.** The local tier is a deterministic parser. On iOS 26 and later, the model
+  Apple ships with the system may check that parser's rows; the app bundles and downloads none.
 - **No photo kept.** Not in the documents directory, not in an export, not for a retry.
 - **No silent provider substitution.** A provider name this build does not recognise refuses to
   send rather than falling back to a default.
-- **Not on by default.** The feature is inert until a credential is stored, and it carries an
-  Experimental label whose exit criteria are stated in the README.
+- **Not on by default.** Nothing leaves the device until a credential is stored, and the feature
+  carries an Experimental label whose exit criteria are stated in the README. The device's own
+  model is the exception to *on*, not to *leaving*: it needs no credential because nothing it
+  reads leaves the phone, and *Show AI Features* switches it off.
 
 ## Code map
 
@@ -545,7 +606,11 @@ address**. An IPv4-only check would never have seen where the connection actuall
 | [`meal_items_api_factory.dart`](../lib/features/add_meal/data/meal_items_api_factory.dart) | The whole of provider selection, plus per-provider timeouts |
 | [`model_meal_text_interpreter.dart`](../lib/features/add_meal/data/model_meal_text_interpreter.dart) | Prompt and locale handling for text |
 | [`model_meal_photo_interpreter.dart`](../lib/features/add_meal/data/model_meal_photo_interpreter.dart) | The same for photos |
-| [`read_meal_text_usecase.dart`](../lib/features/add_meal/domain/usecase/read_meal_text_usecase.dart) | Model-or-parser policy, and which failures are worth reporting |
+| [`read_meal_text_usecase.dart`](../lib/features/add_meal/domain/usecase/read_meal_text_usecase.dart) | Configured model, device model or parser, and which failures are worth reporting |
+| [`on_device_meal_reader.dart`](../lib/features/add_meal/domain/on_device_meal_reader.dart) | What "check the parser's rows on the device" means, the availability answers, and when the device's model may be asked |
+| [`correct_food_name_usecase.dart`](../lib/features/add_meal/domain/usecase/correct_food_name_usecase.dart) | Respelling a name the search found nothing for, and the edit-distance bound on what counts as a respelling |
+| [`platform_on_device_meal_reader.dart`](../lib/features/add_meal/data/platform_on_device_meal_reader.dart) | The review and respelling prompts, the schemas sent over the channel, and the checks on the reply |
+| [`OnDeviceModelChannel.swift`](../ios/Runner/OnDeviceModelChannel.swift) | Apple's on-device model behind the channel: availability, schema, generation, error codes |
 | [`read_meal_photo_usecase.dart`](../lib/features/add_meal/domain/usecase/read_meal_photo_usecase.dart) | The same for photos, plus retracting a stale photo pass |
 | [`probe_ai_endpoint_usecase.dart`](../lib/features/add_meal/domain/usecase/probe_ai_endpoint_usecase.dart) | Running the two setup probes and ruling on each |
 | [`run_ai_endpoint_probe_usecase.dart`](../lib/features/add_meal/domain/usecase/run_ai_endpoint_probe_usecase.dart) | Probing and storing the verdict together |

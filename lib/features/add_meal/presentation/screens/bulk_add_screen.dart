@@ -138,12 +138,33 @@ class _BulkAddScreenState extends State<BulkAddScreen> {
   ///
   /// And not to someone who hid the AI features (#1518): they have found
   /// it, and asked not to be offered it.
+  ///
+  /// Nor where the device's own model already reads the line: "a model can
+  /// read this for you" would be an offer of something already happening.
   late Future<bool> _modelUnknown = _resolveModelUnknown();
 
   Future<bool> _resolveModelUnknown() async {
+    // Read before the first await, while the context is certainly usable.
+    final localeCode = Localizations.localeOf(context).languageCode;
     final storage = locator<AiCredentialStorage>();
     if (await storage.isHidden()) return false;
-    return !await storage.hasAnyUsableProvider();
+    if (await storage.hasAnyUsableProvider()) return false;
+    return !await _onDeviceReadsFirst(localeCode);
+  }
+
+  /// Whether the device's own model will be the first to read a line here,
+  /// and if so, starts loading it so the first read does not also wait for
+  /// that.
+  ///
+  /// Asked only where nothing is configured, which is the one case the
+  /// on-device model is first rather than a fallback. Absent from the
+  /// locator in widget tests, which then read exactly as before.
+  Future<bool> _onDeviceReadsFirst(String localeCode) async {
+    if (!locator.isRegistered<ReadMealTextUseCase>()) return false;
+    final reader = locator<ReadMealTextUseCase>();
+    if (!await reader.readsOnDevice(localeCode: localeCode)) return false;
+    unawaited(reader.prewarmOnDevice(localeCode: localeCode));
+    return true;
   }
 
   /// Where a photo would actually go, **and the name the sheet gives it**.
@@ -753,15 +774,33 @@ class _BulkAddScreenState extends State<BulkAddScreen> {
     );
 
     // A model failure that will still be true tomorrow gets said out loud,
-    // even though the rows below are perfectly usable parser output. The
+    // even though the rows below are perfectly usable fallback output. The
     // alternative is what a Pixel 6 actually did with a mistyped key: a
     // plausible screen, a silent 401 on every request, and nothing anywhere
     // to suggest the feature was not running.
     final failure = state.modelFailure;
+
+    // The device's own model can read the line after the configured one
+    // failed, so both notices may be owed at once: the failure because it is
+    // the user's to fix, and what read the rows because they are about to
+    // confirm them. Its own identifier, since the two can be on screen
+    // together.
+    final rows = state.source == BulkAddReadSource.onDeviceModel
+        ? _noticeAbove(
+            context,
+            list,
+            icon: Icons.auto_awesome_rounded,
+            text: failure == null
+                ? S.of(context).bulkAddReadOnDeviceLabel
+                : S.of(context).bulkAddReadOnDeviceInsteadLabel,
+            identifier: 'bulk-add-on-device-notice',
+          )
+        : list;
+
     if (failure != null) {
       return _noticeAbove(
         context,
-        list,
+        rows,
         // The icon tracks the text. A key-off glyph beside "you are out of
         // credit" contradicts the sentence next to it, and the whole point
         // of telling these failures apart is not to send someone to fix the
@@ -808,7 +847,10 @@ class _BulkAddScreenState extends State<BulkAddScreen> {
       );
     }
 
-    if (state.source == BulkAddReadSource.parser) return list;
+    if (state.source == BulkAddReadSource.parser ||
+        state.source == BulkAddReadSource.onDeviceModel) {
+      return rows;
+    }
 
     // Shown above the rows, not inside one. A model read the whole input, so
     // the caution belongs to the batch — and the confirmation step is only
@@ -838,6 +880,7 @@ class _BulkAddScreenState extends State<BulkAddScreen> {
     required String text,
     bool emphasised = false,
     VoidCallback? action,
+    String identifier = 'bulk-add-model-notice',
   }) {
     final scheme = Theme.of(context).colorScheme;
     // The ceiling is a share of what this widget was actually given, not of
@@ -847,7 +890,7 @@ class _BulkAddScreenState extends State<BulkAddScreen> {
       builder: (context, constraints) => Column(
         children: [
           Semantics(
-            identifier: 'bulk-add-model-notice',
+            identifier: identifier,
             child: Container(
               width: double.infinity,
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
@@ -1098,6 +1141,16 @@ class _BulkAddScreenState extends State<BulkAddScreen> {
                   if (meal?.brands != null)
                     Text(
                       meal!.brands!,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  // Beside any warning rather than instead of one: it says
+                  // who changed the words searched for, not whether the
+                  // match is right.
+                  if (row.resolved.respelledFrom != null)
+                    Text(
+                      S.of(context).bulkAddRespelledLabel,
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: theme.colorScheme.onSurfaceVariant,
                       ),

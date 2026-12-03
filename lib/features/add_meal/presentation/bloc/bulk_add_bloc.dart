@@ -453,9 +453,12 @@ class BulkAddBloc extends Bloc<BulkAddEvent, BulkAddState> {
       emit,
       attempt: attempt,
       usesImperialUnits: event.usesImperialUnits,
-      source: reading.usedModel
-          ? BulkAddReadSource.model
-          : BulkAddReadSource.parser,
+      localeCode: event.localeCode,
+      source: switch (reading.reader) {
+        MealTextReader.parser => BulkAddReadSource.parser,
+        MealTextReader.remoteModel => BulkAddReadSource.model,
+        MealTextReader.onDeviceModel => BulkAddReadSource.onDeviceModel,
+      },
       modelFailure: reading.modelFailure,
     );
   }
@@ -504,6 +507,7 @@ class BulkAddBloc extends Bloc<BulkAddEvent, BulkAddState> {
           emit,
           attempt: attempt,
           usesImperialUnits: event.usesImperialUnits,
+          localeCode: event.localeCode,
           source: BulkAddReadSource.photo,
         );
     }
@@ -534,6 +538,7 @@ class BulkAddBloc extends Bloc<BulkAddEvent, BulkAddState> {
     required int attempt,
     required bool usesImperialUnits,
     required BulkAddReadSource source,
+    String? localeCode,
     MealTextModelFailure? modelFailure,
   }) async {
     if (parsed.items.isEmpty) {
@@ -552,7 +557,10 @@ class BulkAddBloc extends Bloc<BulkAddEvent, BulkAddState> {
     }
 
     try {
-      final resolved = await _resolveParsedMealsUseCase.resolve(parsed.items);
+      final resolved = await _resolveParsedMealsUseCase.resolve(
+        parsed.items,
+        localeCode: localeCode,
+      );
       if (emit.isDone || _superseded(attempt)) return;
 
       emit(

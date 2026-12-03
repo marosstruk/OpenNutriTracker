@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:opennutritracker/core/utils/ai_credential_storage.dart';
 import 'package:opennutritracker/features/add_meal/domain/meal_photo_interpreter.dart';
 import 'package:opennutritracker/features/add_meal/domain/meal_text_interpreter.dart';
+import 'package:opennutritracker/features/add_meal/domain/on_device_meal_reader.dart';
 import 'package:opennutritracker/features/add_meal/domain/usecase/read_meal_photo_usecase.dart';
 import 'package:opennutritracker/features/add_meal/domain/usecase/read_meal_text_usecase.dart';
 import 'package:opennutritracker/features/add_meal/domain/entity/meal_entity.dart';
@@ -110,6 +111,28 @@ class _AlwaysFailsInterpreter implements MealTextInterpreter {
   @override
   Future<MealTextParseResult> interpret(String input, {String? localeCode}) =>
       throw failure;
+}
+
+/// A device model that is present and hands the parser's draft back as its
+/// answer, so a test can tell which reader the bloc names.
+class _ReviewingOnDevice implements OnDeviceMealReader {
+  @override
+  Future<OnDeviceModelAvailability> availability({String? localeCode}) async =>
+      OnDeviceModelAvailability.available;
+
+  @override
+  Future<void> prewarm() async {}
+
+  @override
+  Future<MealTextParseResult> review(
+    String input,
+    MealTextParseResult draft, {
+    String? localeCode,
+  }) async => draft;
+
+  @override
+  Future<String> correctFoodName(String name, {String? localeCode}) async =>
+      name;
 }
 
 /// A model that answers with exactly these items. The sibling of
@@ -948,6 +971,42 @@ void main() {
         isNotEmpty,
         reason: 'reporting the failure must not cost the user their rows',
       );
+    });
+
+    test('rows the device model read say so, beside the failure', () async {
+      // A rejected key, then the device's own model reads the line instead.
+      // Both are owed: the failure is the user's to fix, and the source is
+      // what they are confirming.
+      final bloc = BulkAddBloc(
+        ResolveParsedMealsUseCase(
+          _FakeSearch({
+            'toast': [meal('Toast')],
+          }),
+        ),
+        ReadMealTextUseCase(
+          AiCredentialStorage(
+            _MapStorage({
+              'AiApiKeyTag.anthropic': 'sk-test',
+              'AiAssistEnabledTag': 'true',
+            }),
+          ),
+          (_) => _AlwaysFailsInterpreter(
+            const MealInterpreterException(
+              'unauthorized',
+              failure: MealInterpreterFailure.auth,
+            ),
+          ),
+          onDevice: _ReviewingOnDevice(),
+        ),
+        photoReaderWithoutKey(),
+      );
+      addTearDown(bloc.close);
+
+      final state = await parse(bloc, '100g toast');
+
+      expect(state.source, BulkAddReadSource.onDeviceModel);
+      expect(state.modelFailure, MealTextModelFailure.auth);
+      expect(state.rows.single.meal?.name, 'Toast');
     });
 
     test('a model nothing can serve reaches the state', () async {

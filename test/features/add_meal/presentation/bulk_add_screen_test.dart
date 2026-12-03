@@ -6,6 +6,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:opennutritracker/features/add_meal/presentation/voice/voice_input_button.dart';
 import 'dart:async';
+import 'package:opennutritracker/features/add_meal/domain/usecase/correct_food_name_usecase.dart';
 import 'package:opennutritracker/features/add_meal/domain/usecase/probe_ai_endpoint_usecase.dart';
 import 'package:opennutritracker/features/add_meal/domain/usecase/run_ai_endpoint_probe_usecase.dart';
 import 'package:opennutritracker/core/utils/ai_credential_storage.dart';
@@ -13,6 +14,7 @@ import 'package:opennutritracker/core/utils/ai_model_catalogue.dart';
 import 'package:opennutritracker/features/add_meal/domain/meal_photo_interpreter.dart';
 import 'package:opennutritracker/features/add_meal/domain/usecase/read_meal_photo_usecase.dart';
 import 'package:opennutritracker/features/add_meal/domain/meal_text_interpreter.dart';
+import 'package:opennutritracker/features/add_meal/domain/on_device_meal_reader.dart';
 import 'package:opennutritracker/features/add_meal/domain/usecase/read_meal_text_usecase.dart';
 import 'package:get_it/get_it.dart';
 import 'package:provider/provider.dart';
@@ -193,6 +195,7 @@ late _FakeHomeBloc _homeBloc;
 Future<void> _register(
   Map<String, List<MealEntity>> results, {
   bool failOnSecondWrite = false,
+  CorrectFoodNameUseCase? respeller,
 }) async {
   await getIt.reset();
   _mealDetailBloc = _FakeMealDetailBloc(failOnSecondWrite: failOnSecondWrite);
@@ -204,7 +207,10 @@ Future<void> _register(
   );
   getIt.registerFactory<BulkAddBloc>(
     () => BulkAddBloc(
-      ResolveParsedMealsUseCase(_FakeSearch(results)),
+      ResolveParsedMealsUseCase(
+        _FakeSearch(results),
+        correctFoodName: respeller,
+      ),
       ReadMealTextUseCase(
         AiCredentialStorage(_EmptyStorage()),
         (_) => throw StateError('must not be built without a key'),
@@ -245,8 +251,9 @@ Future<BulkAddBloc> _registerWithPhotoReading(
 /// present, so the screen renders the "the model was skipped" notice.
 Future<BulkAddBloc> _registerWithFailingReader(
   Map<String, List<MealEntity>> results,
-  MealInterpreterException failure,
-) async {
+  MealInterpreterException failure, {
+  OnDeviceMealReader? onDevice,
+}) async {
   await _register(results);
   final bloc = BulkAddBloc(
     ResolveParsedMealsUseCase(_FakeSearch(results)),
@@ -258,6 +265,7 @@ Future<BulkAddBloc> _registerWithFailingReader(
         }),
       ),
       (_) => _AlwaysFailsInterpreter(failure),
+      onDevice: onDevice,
     ),
     ReadMealPhotoUseCase(
       AiCredentialStorage(_EmptyStorage()),
@@ -415,6 +423,38 @@ class _AlwaysFailsInterpreter implements MealTextInterpreter {
   @override
   Future<MealTextParseResult> interpret(String input, {String? localeCode}) =>
       throw failure;
+}
+
+/// A device model that is present and confirms the parser's draft as is.
+class _ReviewingOnDevice implements OnDeviceMealReader {
+  @override
+  Future<OnDeviceModelAvailability> availability({String? localeCode}) async =>
+      OnDeviceModelAvailability.available;
+
+  @override
+  Future<void> prewarm() async {}
+
+  @override
+  Future<MealTextParseResult> review(
+    String input,
+    MealTextParseResult draft, {
+    String? localeCode,
+  }) async => draft;
+
+  @override
+  Future<String> correctFoodName(String name, {String? localeCode}) async =>
+      name;
+}
+
+/// Respells from a fixed map, as the device's model would.
+class _Respeller implements CorrectFoodNameUseCase {
+  final Map<String, String> respellings;
+
+  _Respeller(this.respellings);
+
+  @override
+  Future<String?> correct(String name, {String? localeCode}) async =>
+      respellings[name];
 }
 
 /// A prober held open, so a probe can be started, left in flight while the
@@ -600,6 +640,21 @@ Finder _submitButton() => find.widgetWithIcon(FilledButton, Icons.add_rounded);
 void main() {
   tearDown(() async => getIt.reset());
 
+  group('a row nothing matched', () {
+    testWidgets('and was found respelt says who respelt it', (tester) async {
+      await _register({
+        'schnitzel': [_meal('Schnitzel', servingQuantity: 150)],
+      }, respeller: _Respeller({'snitzchel': 'schnitzel'}));
+      await tester.pumpWidget(_app());
+      await tester.pumpAndSettle();
+      await _parse(tester, 'snitzchel');
+
+      final s = lookupS(const Locale('en'));
+      expect(find.text('Schnitzel'), findsOneWidget);
+      expect(find.text(s.bulkAddRespelledLabel), findsOneWidget);
+    });
+  });
+
   testWidgets('Search mid-dictation ends dictation, so its pause timeout '
       'does not match the text a second time', (tester) async {
     final service = FakeDictationService();
@@ -661,6 +716,39 @@ void main() {
       isNull,
       reason: 'the notice must not overflow its row',
     );
+  });
+
+  testWidgets('rows the device model read instead are said to be its, '
+      'under the failure that sent them there', (tester) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 2.625;
+    addTearDown(tester.view.reset);
+
+    await _registerWithFailingReader(
+      {
+        'toast': [_meal('Toast')],
+      },
+      const MealInterpreterException(
+        'unauthorized',
+        failure: MealInterpreterFailure.auth,
+        statusCode: 401,
+      ),
+      onDevice: _ReviewingOnDevice(),
+    );
+
+    await tester.pumpWidget(_app());
+    await tester.pumpAndSettle();
+    await _parse(tester, '100g toast');
+
+    final s = lookupS(const Locale('en'));
+    expect(find.text(s.bulkAddModelKeyRejectedLabel), findsOneWidget);
+    expect(find.text(s.bulkAddReadOnDeviceInsteadLabel), findsOneWidget);
+    expect(
+      find.bySemanticsIdentifier('bulk-add-on-device-notice'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('Toast'), findsWidgets);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('an out-of-credit notice does not wear a broken-key icon', (

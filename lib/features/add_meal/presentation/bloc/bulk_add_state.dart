@@ -48,6 +48,11 @@ enum BulkAddReadSource {
   /// A model read the text the user typed.
   model,
 
+  /// The model that ships with the device checked the parser's reading of
+  /// the text. Named apart from [model] because nothing left the device, and
+  /// because it is not the model the user configured, if they configured one.
+  onDeviceModel,
+
   /// A model read a photograph.
   photo,
 }

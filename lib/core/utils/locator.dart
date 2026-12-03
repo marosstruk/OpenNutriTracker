@@ -83,6 +83,9 @@ import 'package:opennutritracker/core/utils/ai_credential_storage.dart';
 import 'package:opennutritracker/features/add_meal/data/meal_items_api_factory.dart';
 import 'package:opennutritracker/features/add_meal/data/model_meal_photo_interpreter.dart';
 import 'package:opennutritracker/features/add_meal/data/model_meal_text_interpreter.dart';
+import 'package:opennutritracker/features/add_meal/data/platform_on_device_meal_reader.dart';
+import 'package:opennutritracker/features/add_meal/domain/on_device_meal_reader.dart';
+import 'package:opennutritracker/features/add_meal/domain/usecase/correct_food_name_usecase.dart';
 import 'package:opennutritracker/features/add_meal/domain/usecase/probe_ai_endpoint_usecase.dart';
 import 'package:opennutritracker/features/add_meal/domain/usecase/read_meal_photo_usecase.dart';
 import 'package:opennutritracker/features/add_meal/domain/usecase/read_meal_text_usecase.dart';
@@ -170,11 +173,23 @@ Future<void> initLocator() async {
   // so building one each time the user taps Search would accumulate
   // sockets for the life of the process.
   locator.registerLazySingleton<http.Client>(() => http.Client());
+  // Answers "unavailable" wherever no native side is registered, which
+  // today is everywhere but iOS 26 and later.
+  locator.registerLazySingleton<OnDeviceMealReader>(
+    () => PlatformOnDeviceMealReader(),
+  );
+  locator.registerLazySingleton<CorrectFoodNameUseCase>(
+    () => CorrectFoodNameUseCase(
+      locator<AiCredentialStorage>(),
+      onDevice: locator(),
+    ),
+  );
   locator.registerLazySingleton<ReadMealTextUseCase>(
     () => ReadMealTextUseCase(
       locator<AiCredentialStorage>(),
       (selection) =>
           ModelMealTextInterpreter(mealItemsApiFor(locator(), selection)),
+      onDevice: locator(),
     ),
   );
   locator.registerLazySingleton<ReadMealPhotoUseCase>(
@@ -468,7 +483,7 @@ Future<void> initLocator() async {
   // drive the same screens are registered — it holds no state worth reusing
   // between one bulk-add session and the next.
   locator.registerFactory<ResolveParsedMealsUseCase>(
-    () => ResolveParsedMealsUseCase(locator()),
+    () => ResolveParsedMealsUseCase(locator(), correctFoodName: locator()),
   );
   locator.registerLazySingleton<SearchProductByBarcodeUseCase>(
     () => SearchProductByBarcodeUseCase(

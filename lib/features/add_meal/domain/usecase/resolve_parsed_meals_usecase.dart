@@ -1,5 +1,6 @@
 import 'package:logging/logging.dart';
 import 'package:opennutritracker/features/add_meal/domain/entity/meal_entity.dart';
+import 'package:opennutritracker/features/add_meal/domain/usecase/correct_food_name_usecase.dart';
 import 'package:opennutritracker/features/add_meal/domain/usecase/search_products_usecase.dart';
 import 'package:opennutritracker/features/add_meal/util/meal_relevance_ranker.dart';
 import 'package:opennutritracker/features/add_meal/util/meal_text_parser.dart';
@@ -39,11 +40,16 @@ class ResolvedMealItem {
   /// Score of the selected candidate, 0.0-1.0. Zero when unresolved.
   final double confidence;
 
+  /// The name as it was given, when nothing matched it and [parsed] carries
+  /// the device model's respelling instead. Null otherwise.
+  final String? respelledFrom;
+
   const ResolvedMealItem({
     required this.parsed,
     required this.candidates,
     required this.selectedIndex,
     required this.confidence,
+    this.respelledFrom,
   });
 
   bool get isResolved => candidates.isNotEmpty;
@@ -67,9 +73,10 @@ class ResolvedMealItem {
 /// Both tiers of #599 converge here: the tier-0 parser emits
 /// `(query, quantity, unit)` and never a nutrient estimate, and a future
 /// model client would emit the same shape plus a fallback macro payload
-/// consulted **only** on a database miss. This class deliberately has no
-/// fallback path yet — tier 1 is not scoped — but the unresolved item is
-/// the seam where one would attach.
+/// consulted **only** on a database miss. There is no nutrition fallback —
+/// tier 1 is not scoped — but the unresolved item is where a respelling
+/// attaches: a name that found nothing is searched once more as the
+/// device's model would spell it ([CorrectFoodNameUseCase]).
 class ResolveParsedMealsUseCase {
   /// How many thin Open Food Facts hits one counted item may look up in
   /// full — see [_withFullOffRecords]. Enough to get past a few products
@@ -81,16 +88,28 @@ class ResolveParsedMealsUseCase {
   final _log = Logger('ResolveParsedMealsUseCase');
 
   final SearchProductsUseCase _searchProductsUseCase;
+  final CorrectFoodNameUseCase? _correctFoodName;
 
-  ResolveParsedMealsUseCase(this._searchProductsUseCase);
+  ResolveParsedMealsUseCase(
+    this._searchProductsUseCase, {
+    CorrectFoodNameUseCase? correctFoodName,
+  }) : _correctFoodName = correctFoodName;
 
   /// Resolves every item concurrently. The two sources are independent and
   /// each already degrades to local-only results on failure inside
   /// `SearchProductsUseCase`, so one source being down does not fail the
   /// batch — it just narrows the candidate list.
-  Future<List<ResolvedMealItem>> resolve(List<ParsedMealItem> items) async {
+  ///
+  /// [localeCode] is the app's language, which decides whether the device's
+  /// model can be asked to respell a name that found nothing.
+  Future<List<ResolvedMealItem>> resolve(
+    List<ParsedMealItem> items, {
+    String? localeCode,
+  }) async {
     if (items.isEmpty) return const [];
-    return Future.wait(items.map(_resolveOne));
+    return Future.wait(
+      items.map((item) => _resolveOne(item, localeCode: localeCode)),
+    );
   }
 
   /// A source that fails contributes nothing instead of failing the item.
@@ -109,7 +128,11 @@ class ResolveParsedMealsUseCase {
     }
   }
 
-  Future<ResolvedMealItem> _resolveOne(ParsedMealItem item) async {
+  Future<ResolvedMealItem> _resolveOne(
+    ParsedMealItem item, {
+    String? localeCode,
+    bool mayRespell = true,
+  }) async {
     final query = item.query;
 
     // Both entry points run in parallel. `searchFDCFoodByString` queries
@@ -155,6 +178,33 @@ class ResolveParsedMealsUseCase {
     }
 
     if (ranked.isEmpty) {
+      // Once, and only for a name that found nothing: the model also
+      // "corrects" names that were right, and a row that already matched
+      // has nothing to gain. If the respelling finds nothing either, the
+      // row keeps the words the user typed.
+      final respelt = mayRespell
+          ? await _correctFoodName?.correct(query, localeCode: localeCode)
+          : null;
+      if (respelt != null) {
+        final retried = await _resolveOne(
+          ParsedMealItem(
+            query: respelt,
+            quantity: item.quantity,
+            unit: item.unit,
+            portion: item.portion,
+          ),
+          mayRespell: false,
+        );
+        if (retried.isResolved) {
+          return ResolvedMealItem(
+            parsed: retried.parsed,
+            candidates: retried.candidates,
+            selectedIndex: retried.selectedIndex,
+            confidence: retried.confidence,
+            respelledFrom: query,
+          );
+        }
+      }
       return ResolvedMealItem(
         parsed: item,
         candidates: const [],
