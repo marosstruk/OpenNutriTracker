@@ -442,8 +442,7 @@ class _ReviewingOnDevice implements OnDeviceMealReader {
   }) async => draft;
 
   @override
-  Future<String> correctFoodName(String name, {String? localeCode}) async =>
-      name;
+  Future<String> correctFoodName(String name) async => name;
 }
 
 /// Respells from a fixed map, as the device's model would.

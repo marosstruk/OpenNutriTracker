@@ -15,7 +15,8 @@ import 'package:opennutritracker/features/add_meal/util/meal_text_parser.dart';
 ///
 /// **The same gates as every hosted provider**, applied here in Dart rather
 /// than trusted to the platform: the model is handed [mealItemsToolSchema],
-/// which has no nutrition fields, and whatever comes back goes through
+/// which has no nutrition fields, with only a list of the food names it sees
+/// in front ([generationSchema]). Whatever comes back goes through
 /// [mealItemsFromJson] and [validateParsedMealItems] — the latter checked
 /// against the line the user typed, not the prompt built around it, so a
 /// unit that only appears in the parser's draft is not mistaken for one the
@@ -50,10 +51,12 @@ class PlatformOnDeviceMealReader implements OnDeviceMealReader {
   /// Deliberately not the hosted models' prompt. Given those longer rules,
   /// the on-device model filled in every optional field — a unit and an
   /// amount on every row, `1 g` of apple — and dropped foods. Short rules
-  /// with worked examples stopped both. The examples share no line with the
-  /// cases it was measured on. One rule to a line: wrapping them changed what
-  /// it dropped. The schema and the Dart-side checks are still the hosted
-  /// ones.
+  /// with worked examples stopped the guessed units and most of the dropped
+  /// foods. It still puts a count of 1 on many rows that stated none, which
+  /// the review row reads as one serving. The examples share no line with
+  /// the cases it was measured on. One rule to a line: wrapping them changed
+  /// what it dropped. The schema and the Dart-side checks are still the
+  /// hosted ones.
   static const instructions =
       'You turn a meal description into the list of foods in it, so each can '
       'be looked up in a food database. You never estimate nutrition and '
@@ -231,7 +234,7 @@ class PlatformOnDeviceMealReader implements OnDeviceMealReader {
   }
 
   @override
-  Future<String> correctFoodName(String name, {String? localeCode}) async {
+  Future<String> correctFoodName(String name) async {
     final decoded = await _generate(
       instructions: correctionInstructions,
       prompt: 'Food name:\n${name.trim()}',
@@ -295,8 +298,12 @@ class PlatformOnDeviceMealReader implements OnDeviceMealReader {
     return decoded;
   }
 
-  /// Codes come from `OnDeviceModelChannel.swift`. All of them end in the
-  /// parser's rows; this only decides what the log says happened.
+  /// Codes come from `OnDeviceModelChannel.swift`. Every one of them ends in
+  /// the parser's rows in silence, so nothing reads the category today; it
+  /// is set as a hosted client would set it, so the exception means the same
+  /// wherever it came from. A timeout stays [MealInterpreterFailure.transient]
+  /// for that reason: the hosted APIs on the same 20-second budget report it
+  /// that way.
   static MealInterpreterFailure _failureFor(String code) => switch (code) {
     'guardrail' || 'refusal' => MealInterpreterFailure.rejected,
     'unavailable' ||

@@ -131,8 +131,7 @@ class _ReviewingOnDevice implements OnDeviceMealReader {
   }) async => draft;
 
   @override
-  Future<String> correctFoodName(String name, {String? localeCode}) async =>
-      name;
+  Future<String> correctFoodName(String name) async => name;
 }
 
 /// A model that answers with exactly these items. The sibling of

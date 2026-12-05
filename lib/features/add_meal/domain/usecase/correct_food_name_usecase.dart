@@ -40,10 +40,7 @@ class CorrectFoodNameUseCase {
 
     final String answer;
     try {
-      answer = (await _onDevice!.correctFoodName(
-        original,
-        localeCode: localeCode,
-      )).trim();
+      answer = (await _onDevice!.correctFoodName(original)).trim();
     } on MealInterpreterException catch (e) {
       _log.info('No respelling from the device: ${e.reason}');
       return null;
@@ -54,7 +51,7 @@ class CorrectFoodNameUseCase {
 
     if (!FoodNameValidator.isValid(answer)) return null;
     if (answer.toLowerCase() == original.toLowerCase()) return null;
-    if (!isRespelling(original, answer)) return null;
+    if (!_isRespelling(original, answer)) return null;
     return answer;
   }
 
@@ -62,7 +59,7 @@ class CorrectFoodNameUseCase {
   /// ignoring case: `chicken snitzchel` → `chicken schnitzel` is four in
   /// seventeen. Far enough for the typos measured, too near to swap one food
   /// for another — `tofu` → `tuna` is three in four, `kale` → `cake` two.
-  static bool isRespelling(String from, String to) {
+  static bool _isRespelling(String from, String to) {
     final a = from.toLowerCase();
     final b = to.toLowerCase();
     return _editDistance(a, b) <= math.max(1, a.length ~/ 3);

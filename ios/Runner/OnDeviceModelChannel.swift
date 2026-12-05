@@ -137,13 +137,15 @@ final class OnDeviceModelChannel: NSObject, FlutterPlugin {
     timeoutMs: Int
   ) async -> Any {
     let session = LanguageModelSession(model: .default, instructions: instructions)
+    // Ends in the JSON string, which is Sendable, rather than the response,
+    // which is not, so nothing non-Sendable crosses between tasks.
     let work = Task {
       try await session.respond(
         to: prompt,
         schema: schema,
         // Greedy: the same line should read the same way twice.
         options: GenerationOptions(sampling: .greedy)
-      )
+      ).content.jsonString
     }
     let timer = Task {
       try await Task.sleep(nanoseconds: UInt64(max(timeoutMs, 0)) * 1_000_000)
@@ -152,7 +154,7 @@ final class OnDeviceModelChannel: NSObject, FlutterPlugin {
     defer { timer.cancel() }
 
     do {
-      return try await work.value.content.jsonString
+      return try await work.value
     } catch {
       return failure(work.isCancelled ? "timeout" : code(for: error))
     }

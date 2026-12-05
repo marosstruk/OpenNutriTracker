@@ -61,7 +61,7 @@ abstract interface class OnDeviceMealReader {
   /// [name] as the model would spell it, for a food the search found
   /// nothing for. Often [name] unchanged. Raises [MealInterpreterException]
   /// for every ordinary failure.
-  Future<String> correctFoodName(String name, {String? localeCode});
+  Future<String> correctFoodName(String name);
 }
 
 /// Whether [reader] may be asked about what the user typed right now.

@@ -677,7 +677,7 @@ class _FakeOnDevice implements OnDeviceMealReader {
   }
 
   @override
-  Future<String> correctFoodName(String name, {String? localeCode}) async {
+  Future<String> correctFoodName(String name) async {
     respellings++;
     if (throws != null) throw throws!;
     return respelling ?? name;
