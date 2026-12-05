@@ -175,14 +175,29 @@ class MealTextParseResult {
 /// right. Which of two wrong answers is harmless should not be decided by
 /// what the enum happens to spell.
 ///
-/// Reuses the parser's own segmentation and extraction rather than scanning
-/// for the symbols, and that is the whole point: `l` occurs inside `Glas`,
-/// so a substring test reports a unit in exactly the phrase this exists to
-/// catch. [_leadingQuantity] and [_trailingQuantity] only see a unit when a
-/// number is against it.
-bool textStatesAUnit(String input) => _segment(
-  input,
-).any((segment) => _extractQuantityAndUnit(segment).unit != null);
+/// Looks for a number with a unit symbol against it anywhere in a segment,
+/// not just where [_leadingQuantity] and [_trailingQuantity] look. The
+/// parser does not split on words, so `zwei Eier, 1 Apfel und 200 g Joghurt`
+/// leaves `200 g` in the middle of a segment that starts with a bare `1`.
+/// Asking only the ends answered "no unit", every unit in the reply was
+/// dropped, and the yoghurt became 200 servings.
+///
+/// Still a token test, never a substring one: `l` occurs inside `Glas`, so
+/// a substring test reports a unit in exactly the phrase this exists to
+/// catch. The symbol has to follow a number and end there, so `1 Glas`,
+/// `2 large eggs` and `3 lbs` state no unit, here as in the parser.
+bool textStatesAUnit(String input) =>
+    _segment(input).any(_statedQuantityAndUnit.hasMatch);
+
+/// A number and one of the [_unitSymbol] symbols, as [_leadingQuantity] and
+/// [_trailingQuantity] would read them: the number starts a segment or a
+/// word, and the symbol is not the start of a longer word.
+final _statedQuantityAndUnit = RegExp(
+  '(?<=^|\\s|$_unspacedScript)$_number\\s*$_unitSymbol'
+  '(?=\$|[^\\p{L}\\p{N}]|$_unspacedScript)',
+  caseSensitive: false,
+  unicode: true,
+);
 
 MealTextParseResult validateParsedMealItems(
   List<ParsedMealItem> candidates, {

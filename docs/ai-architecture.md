@@ -76,15 +76,19 @@ spell. The litre was recognised, multiplied by a thousand, and logged as 470 kca
 milk; `Glas` was dropped as unrecognised and came out right.
 
 **So a unit in a reply is now corroborated against the text the model was given.**
-`textStatesAUnit` runs the parser's own segmentation and extraction over that text and asks
-whether any segment carries a number with a unit against it. If none does, every unit in the
+`textStatesAUnit` splits that text with the parser's own segmentation and asks whether any segment
+carries a number with a unit symbol against it — anywhere in the segment, not only where the parser
+looks. The parser does not split on words, so in *"zwei Eier, 1 Apfel und 200 g Joghurt"* the
+`200 g` sits mid-segment behind a bare `1`; asking only the ends dropped every unit and turned the
+yoghurt into 200 servings. If no segment states a unit, every unit in the
 batch is dropped — before the kg/l conversion, because after it `1 l` is already 1000 ml and the
 number cannot be put back. The quantities survive, so each row arrives as a bare count, which the
 review screen resolves against the food's own serving: that is how the `Glas` answer reaches the
 right figure today, by being unrecognised rather than by being right.
 
-It reuses the parser rather than scanning for the symbols because `l` occurs inside `Glas`, so a
-substring test would report a unit in exactly the phrase this exists to catch. And it asks the
+It matches whole tokens rather than scanning for the symbols because `l` occurs inside `Glas`, so a
+substring test would report a unit in exactly the phrase this exists to catch: the symbol has to
+follow a number and end there, so *"1 Glas"* and *"2 large eggs"* state none. And it asks the
 question of the whole input rather than of each row, because a model's rows do not map onto the
 input's segments reliably enough to ask per row — *"100g Toast, 2 Eier"* states a unit, so nothing
 in that batch is touched. Only the typed path corroborates: a photograph states nothing, and the

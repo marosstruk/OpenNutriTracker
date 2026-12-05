@@ -496,6 +496,27 @@ void main() {
       expect(textStatesAUnit('ein Glas Milch'), isFalse);
     });
 
+    test('a unit stated after "und" is kept', () {
+      // The parser does not split on words, so `200 g` sat mid-segment
+      // behind a bare `1`. Only the ends were asked, the `g` was dropped,
+      // and the yoghurt became 200 servings with no warning.
+      final result = validateParsedMealItems(const [
+        ParsedMealItem(query: 'Eier', quantity: 2),
+        ParsedMealItem(query: 'Apfel', quantity: 1),
+        ParsedMealItem(query: 'Joghurt', quantity: 200, unit: 'g'),
+      ], statedIn: 'zwei Eier, 1 Apfel und 200 g Joghurt');
+
+      expect(result.items.last.unit, 'g');
+      expect(result.items.last.quantity, 200);
+    });
+
+    test('mid-segment, a unit still has to stand on its own', () {
+      expect(textStatesAUnit('2 eggs and 200 g yogurt'), isTrue);
+      expect(textStatesAUnit('Brot mit 0,5l Milch'), isTrue);
+      expect(textStatesAUnit('2 large eggs and 1 Glas Milch'), isFalse);
+      expect(textStatesAUnit('2 eggs and 3 lbs potatoes'), isFalse);
+    });
+
     test('a stated unit is corroborated and kept', () {
       final result = validateParsedMealItems(
         const [ParsedMealItem(query: 'Milch', quantity: 200, unit: 'ml')],
