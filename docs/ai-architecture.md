@@ -227,13 +227,18 @@ row, `1 g` of apple, and dropped foods. It also writes a list of every food it s
 describing any of them; without that list it dropped the last food of a long line. A number and
 unit the parser read is kept even if the model loses it — one answer turned `1 l water` into a bare
 `1` — but only on the row that names that food in whole words: `tea` does not take the `200 g` of
-`steak`, and a parser row naming two foods gives its amount to neither. Measured on a Mac across
-twenty lines, it dropped no food, split what the parser kept whole,
-and kept dishes whole. It still keeps some lines that are not food, as the parser does. Each answer
-took about two seconds.
+`steak`, and a parser row naming two foods gives its amount to neither.
 
-**It passes the same gates as a hosted model.** It generates against `mealItemsToolSchema`,
-converted to Apple's guided-generation schema, so it has nowhere to put a nutrition value either.
+Measured on a Mac across 78 lines — clear, misspelt, vague and not food — it matched 74 of the 87
+foods named to the right product, against 14 for the parser alone, and read 29 of the 36 amounts
+stated. It still misses some splits (*"Joghurd mit Himbeeren"* stayed one row), and it is weakest
+on lines that are not food: it drops some outright, but turns others into clean words the search
+can match — *"ibuprofen 400 mg"* became a row for Ibuprofen — where the parser's whole sentence
+usually matched nothing. Each answer took about two seconds.
+
+**It passes the same gates as a hosted model.** It generates against `mealItemsToolSchema`, with
+only the list of foods in front, converted to Apple's guided-generation schema, so it has nowhere
+to put a nutrition value either.
 What comes back goes through `mealItemsFromJson` and `validateParsedMealItems` in Dart — checked
 against the line you typed, not the prompt built around it, so a unit that appears only in the
 parser's draft is not mistaken for one you stated. An empty answer is honoured, as from any model.
@@ -246,7 +251,8 @@ failed first — because the confirmation step is only meaningful if you know wh
 
 **It respells a name that found nothing.** The food search has no tolerance for typos:
 `chicken snitzchel` finds nothing on Open Food Facts, `chicken schnitzel` finds two hundred. Reading
-the line keeps your spelling — asked to fix it there, the model fixed none of seven misspelt lines.
+the line fixes some common misspellings on the way (`bannana`, `egss`) but keeps most, and a rule
+asking it to fix them there corrected none of seven misspelt lines.
 So when a row's search comes back empty, whichever reader produced it, the model is asked one
 narrow question: how is this food name spelt? The row is searched once more under the answer, and
 says *Spelling corrected by Apple Intelligence* if that finds something. Only a respelling is
@@ -549,7 +555,7 @@ Independent checks, not a sequence. Each one is pinned by a test that fails if i
 | Payload never logged by a client | the meal you typed, or a photo, reaching a log or an error string from a failed send | all three clients | contract test — *a failing send puts the payload in neither the error nor the log*; *a photo never reaches the error or the log either* |
 | Response body withheld on rejection | a provider's error text carrying your content back into a log | all three clients | contract test — *a rejected request does not carry the response body* |
 | Consent before storage | a credential stored, or used, before you agreed to what leaving the device means | [`ai_assist_dialog.dart`](../lib/features/settings/presentation/widgets/ai_assist_dialog.dart), [`ai_consent_screen.dart`](../lib/features/settings/presentation/widgets/ai_consent_screen.dart), [`ai_credential_storage.dart`](../lib/core/utils/ai_credential_storage.dart) | [`ai_assist_dialog_test.dart`](../test/features/settings/presentation/ai_assist_dialog_test.dart), [`ai_credential_storage_test.dart`](../test/unit_test/ai_credential_storage_test.dart) — *a credential without an agreement is not usable* |
-| Same gates on the device | the on-device model answering under looser rules than a hosted one | [`platform_on_device_meal_reader.dart`](../lib/features/add_meal/data/platform_on_device_meal_reader.dart) | [`platform_on_device_meal_reader_test.dart`](../test/unit_test/platform_on_device_meal_reader_test.dart) — *holds the reply to the same bounds as a hosted model*; *sends the shared schema in order, with no nutrition field* |
+| Same gates on the device | the on-device model answering under looser rules than a hosted one | [`platform_on_device_meal_reader.dart`](../lib/features/add_meal/data/platform_on_device_meal_reader.dart) | [`platform_on_device_meal_reader_test.dart`](../test/unit_test/platform_on_device_meal_reader_test.dart) — *holds the reply to the same bounds as a hosted model*; *asks for the foods first, then the shared schema in order, with no nutrition field* |
 | Plaintext destination guard | `http://` to anywhere that is not private | [`plaintext_destination_guard.dart`](../lib/core/utils/plaintext_destination_guard.dart) | [`plaintext_destination_guard_test.dart`](../test/unit_test/plaintext_destination_guard_test.dart) |
 | Address pinning after lookup | DNS answering differently the second time | same file | same test |
 | Vendor pin, fallbacks off | OpenRouter serving from a vendor the screen never named | [`meal_items_api_factory.dart`](../lib/features/add_meal/data/meal_items_api_factory.dart) | [`meal_items_api_factory_test.dart`](../test/unit_test/meal_items_api_factory_test.dart) |
