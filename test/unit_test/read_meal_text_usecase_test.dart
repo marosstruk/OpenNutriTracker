@@ -524,6 +524,54 @@ void main() {
       },
     );
 
+    test('a measured amount goes only to the food it measured', () async {
+      // `tea` is inside `steak`; a substring test gave the tea 200 g.
+      onDevice = _FakeOnDevice(
+        result: const MealTextParseResult(
+          items: [
+            ParsedMealItem(query: 'tea', quantity: 1, portion: 'cup'),
+            ParsedMealItem(query: 'steak', quantity: 200, unit: 'g'),
+          ],
+          errors: [],
+        ),
+      );
+
+      final reading = await useCaseOnDevice(
+        unused,
+      ).read('a cup of tea, 200 g steak');
+
+      final [tea, steak] = reading.result.items;
+      expect(tea.quantity, 1);
+      expect(tea.unit, isNull);
+      expect(tea.portion, 'cup');
+      expect(steak.quantity, 200);
+      expect(steak.unit, 'g');
+    });
+
+    test('an amount the parser cannot place stays with the model', () async {
+      // The parser reads `100g oats with 250 ml milk` as one row of 100 g,
+      // which names both foods. Whose 100 g it is cannot be told from that.
+      onDevice = _FakeOnDevice(
+        result: const MealTextParseResult(
+          items: [
+            ParsedMealItem(query: 'milk', quantity: 250, unit: 'ml'),
+            ParsedMealItem(query: 'oats', quantity: 100, unit: 'g'),
+          ],
+          errors: [],
+        ),
+      );
+
+      final reading = await useCaseOnDevice(
+        unused,
+      ).read('100g oats with 250 ml milk');
+
+      final [milk, oats] = reading.result.items;
+      expect(milk.quantity, 250);
+      expect(milk.unit, 'ml');
+      expect(oats.quantity, 100);
+      expect(oats.unit, 'g');
+    });
+
     test('is warmed only when it will be the first to read', () async {
       await useCaseOnDevice(unused).prewarmOnDevice();
       expect(onDevice.prewarms, 1);

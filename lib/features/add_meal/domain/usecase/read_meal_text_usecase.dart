@@ -227,13 +227,21 @@ class ReadMealTextUseCase {
     }
   }
 
-  /// [reviewed], with the parser's amount back on every food it measured.
+  /// [reviewed], with the parser's amount back on a food it measured.
   ///
   /// A number with a unit against it is the one thing the parser reads
   /// exactly, and the device's model has been seen to lose it: `1 l water`
   /// came back as a bare `1` with a portion of "liter", which logs one
   /// default serving. So a reviewed row for a food the parser measured takes
   /// the parser's amount, and keeps the model's name for it.
+  ///
+  /// Only a row it certainly belongs to. Names are compared as whole words:
+  /// the same words, or failing that one name's words as a run inside the
+  /// other's. A substring test gave `tea` the `200 g` of `steak`. And a
+  /// measured parser row that more than one reviewed food could be — the
+  /// parser keeps `100g oats with 250 ml milk` as one row — gives its amount
+  /// to none of them, because nothing says whose it is; the model's own
+  /// amounts stand.
   static MealTextParseResult _keepMeasuredAmounts(
     MealTextParseResult reviewed,
     MealTextParseResult draft,
@@ -243,36 +251,58 @@ class ReadMealTextUseCase {
         if (item.unit != null) item,
     ];
     if (measured.isEmpty) return reviewed;
+    final items = [...reviewed.items];
+    final names = [for (final item in items) _words(item.query)];
+    final claimed = <int>{};
     var restored = false;
-    final items = <ParsedMealItem>[];
-    for (final item in reviewed.items) {
-      final name = item.query.toLowerCase();
-      final match = measured.indexWhere((m) {
-        final other = m.query.toLowerCase();
-        return other.contains(name) || name.contains(other);
-      });
-      if (match == -1) {
-        items.add(item);
-        continue;
+    for (final source in measured) {
+      final words = _words(source.query);
+      var matches = [
+        for (var i = 0; i < items.length; i++)
+          if (names[i].length == words.length && _hasRun(names[i], words)) i,
+      ];
+      if (matches.isEmpty) {
+        matches = [
+          for (var i = 0; i < items.length; i++)
+            if (_hasRun(words, names[i]) || _hasRun(names[i], words)) i,
+        ];
       }
-      final source = measured.removeAt(match);
+      if (matches.length != 1 || !claimed.add(matches.single)) continue;
+      final item = items[matches.single];
       if (item.quantity == source.quantity &&
           item.unit == source.unit &&
           item.portion == source.portion) {
-        items.add(item);
         continue;
       }
       restored = true;
-      items.add(
-        ParsedMealItem(
-          query: item.query,
-          quantity: source.quantity,
-          unit: source.unit,
-          portion: source.portion,
-        ),
+      items[matches.single] = ParsedMealItem(
+        query: item.query,
+        quantity: source.quantity,
+        unit: source.unit,
+        portion: source.portion,
       );
     }
     if (!restored) return reviewed;
     return MealTextParseResult(items: items, errors: reviewed.errors);
+  }
+
+  static final _wordBreak = RegExp(r'[^\p{L}\p{N}]+', unicode: true);
+
+  static List<String> _words(String text) => [
+    for (final word in text.toLowerCase().split(_wordBreak))
+      if (word.isNotEmpty) word,
+  ];
+
+  /// True when [run] occurs in [words] as consecutive whole words.
+  static bool _hasRun(List<String> words, List<String> run) {
+    if (run.isEmpty) return false;
+    for (var start = 0; start + run.length <= words.length; start++) {
+      var all = true;
+      for (var i = 0; i < run.length && all; i++) {
+        all = words[start + i] == run[i];
+      }
+      if (all) return true;
+    }
+    return false;
   }
 }

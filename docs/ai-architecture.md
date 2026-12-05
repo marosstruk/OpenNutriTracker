@@ -225,8 +225,10 @@ measures left in a food name, a row that is not food. Its instructions are its o
 and worked examples. Given the hosted models' longer rules, it put a unit and an amount on every
 row, `1 g` of apple, and dropped foods. It also writes a list of every food it sees before
 describing any of them; without that list it dropped the last food of a long line. A number and
-unit the parser read is kept even if the model loses it: one answer turned `1 l water` into a bare
-`1`. Measured on a Mac across twenty lines, it dropped no food, split what the parser kept whole,
+unit the parser read is kept even if the model loses it — one answer turned `1 l water` into a bare
+`1` — but only on the row that names that food in whole words: `tea` does not take the `200 g` of
+`steak`, and a parser row naming two foods gives its amount to neither. Measured on a Mac across
+twenty lines, it dropped no food, split what the parser kept whole,
 and kept dishes whole. It still keeps some lines that are not food, as the parser does. Each answer
 took about two seconds.
 
