@@ -147,19 +147,20 @@ class _BulkAddScreenState extends State<BulkAddScreen> {
     // Read before the first await, while the context is certainly usable.
     final localeCode = Localizations.localeOf(context).languageCode;
     final storage = locator<AiCredentialStorage>();
+    // Asked ahead of the hidden check: the device's model has a switch of
+    // its own, and still reads while the AI features are hidden.
+    final readsOnDevice = await _readsOnDevice(localeCode);
     if (await storage.isHidden()) return false;
     if (await storage.hasAnyUsableProvider()) return false;
-    return !await _onDeviceReadsFirst(localeCode);
+    return !readsOnDevice;
   }
 
-  /// Whether the device's own model will be the first to read a line here,
-  /// and if so, starts loading it so the first read does not also wait for
-  /// that.
-  ///
-  /// Asked only where nothing is configured, which is the one case the
-  /// on-device model is first rather than a fallback. Absent from the
-  /// locator in widget tests, which then read exactly as before.
-  Future<bool> _onDeviceReadsFirst(String localeCode) async {
+  /// Whether the device's own model may read a line here, and if so, starts
+  /// loading it, which [ReadMealTextUseCase.prewarmOnDevice] does only when
+  /// no configured model would read first — so the first read does not also
+  /// wait for the model to load. Absent from the locator in widget tests,
+  /// which then read exactly as before.
+  Future<bool> _readsOnDevice(String localeCode) async {
     if (!locator.isRegistered<ReadMealTextUseCase>()) return false;
     final reader = locator<ReadMealTextUseCase>();
     if (!await reader.readsOnDevice(localeCode: localeCode)) return false;

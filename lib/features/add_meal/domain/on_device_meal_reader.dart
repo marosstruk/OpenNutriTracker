@@ -66,17 +66,16 @@ abstract interface class OnDeviceMealReader {
 
 /// Whether [reader] may be asked about what the user typed right now.
 ///
-/// Hidden AI features (#1518) switch it off too: hidden means nothing is
-/// sent to a model, and a model on the device is still a model reading the
-/// line. No key and no agreement are needed otherwise, because nothing
-/// leaves the device.
+/// Only the device's own *Use Apple Intelligence* switch decides it, not
+/// *Show AI Features*: nothing this model reads leaves the device, so it
+/// needs no key and no agreement, and it has a switch of its own.
 Future<bool> mayAskOnDevice(
   OnDeviceMealReader? reader,
   AiCredentialStorage credentials, {
   String? localeCode,
 }) async {
   if (reader == null) return false;
-  if (await credentials.isHidden()) return false;
+  if (!await credentials.isOnDeviceEnabled()) return false;
   return await reader.availability(localeCode: localeCode) ==
       OnDeviceModelAvailability.available;
 }

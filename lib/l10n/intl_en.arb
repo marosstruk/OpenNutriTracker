@@ -1148,6 +1148,14 @@
     "description": "Settings switch (#1518). Off hides Snap meal, the AI badges and AI meal assistance, and stops anything being sent to an AI model."
   },
   "settingsShowAiFeaturesSubtitle": "Snap meal and AI meal assistance. While off, nothing is sent to an AI model.",
+  "settingsUseAppleIntelligenceLabel": "Use Apple Intelligence",
+  "@settingsUseAppleIntelligenceLabel": {
+    "description": "Settings switch under Show AI Features, shown only on devices that can run Apple Intelligence. \"Apple Intelligence\" is Apple's product name: keep it as is."
+  },
+  "settingsUseAppleIntelligenceSubtitle": "AI meal assistance. Everything stays on this device.",
+  "settingsAppleIntelligenceOffSubtitle": "Turn on Apple Intelligence in the Settings app to use it here.",
+  "settingsAppleIntelligenceNotReadySubtitle": "Apple Intelligence is still getting ready on this device.",
+  "settingsAppleIntelligenceLanguageSubtitle": "Apple Intelligence does not support the app's language yet.",
   "settingsDefaultToRawFoodUnitsLabel": "Default to weight or volume, not servings",
   "settingsDefaultToRawFoodUnitsSubtitle": "When a food has a serving, log by weight or volume instead. You can still pick servings from the unit dropdown.",
   "settingsSodiumGoalDescription": "Daily sodium cap in milligrams. Default reference is 2300mg.",

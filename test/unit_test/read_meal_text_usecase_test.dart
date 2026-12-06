@@ -430,15 +430,24 @@ void main() {
       expect(onDevice.reviews, 0);
     });
 
-    test('is not asked while the AI features are hidden', () async {
-      // #1518: hidden means no model reads the line, wherever it runs.
-      await credentials.setHidden(true);
+    test('is not asked while Use Apple Intelligence is off', () async {
+      await credentials.setOnDeviceEnabled(false);
 
       final reading = await useCaseOnDevice(unused).read('100g toast');
 
       expect(reading.reader, MealTextReader.parser);
       expect(onDevice.reviews, 0);
       expect(await useCaseOnDevice(unused).readsOnDevice(), isFalse);
+    });
+
+    test('still reads while the AI features are hidden', () async {
+      // Its own switch decides, not Show AI Features (#1518), which hides
+      // what talks to a provider; this model talks to none.
+      await credentials.setHidden(true);
+
+      final reading = await useCaseOnDevice(unused).read('100g toast');
+
+      expect(reading.reader, MealTextReader.onDeviceModel);
     });
 
     test('is not asked when the device cannot run it', () async {
@@ -596,8 +605,8 @@ void main() {
       expect(onDevice.sawAvailabilityLocale, 'en');
     });
 
-    test('is not asked while the AI features are hidden', () async {
-      await credentials.setHidden(true);
+    test('is not asked while Use Apple Intelligence is off', () async {
+      await credentials.setOnDeviceEnabled(false);
       final onDevice = _FakeOnDevice(respelling: 'chicken schnitzel');
 
       expect(await correct(onDevice, 'chicken snitzchel'), isNull);
