@@ -9,6 +9,7 @@ import 'package:opennutritracker/core/domain/entity/app_theme_entity.dart';
 import 'package:opennutritracker/core/utils/ai_credential_storage.dart';
 import 'package:opennutritracker/core/utils/locator.dart';
 import 'package:opennutritracker/core/utils/navigation_options.dart';
+import 'package:opennutritracker/features/add_meal/domain/on_device_meal_reader.dart';
 import 'package:opennutritracker/features/add_meal/domain/usecase/probe_ai_endpoint_usecase.dart';
 import 'package:opennutritracker/features/add_meal/domain/usecase/run_ai_endpoint_probe_usecase.dart';
 import 'package:opennutritracker/features/diary/presentation/bloc/calendar_day_bloc.dart';
@@ -171,6 +172,18 @@ class _MemoryStorage implements FlutterSecureStorage {
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// A device that answers [answer] about Apple Intelligence and is never
+/// asked to read anything here.
+class _FakeOnDevice extends Fake implements OnDeviceMealReader {
+  final OnDeviceModelAvailability answer;
+
+  _FakeOnDevice(this.answer);
+
+  @override
+  Future<OnDeviceModelAvailability> availability({String? localeCode}) async =>
+      answer;
 }
 
 /// The runner is real; only the thing that would talk to a server is not.
@@ -413,6 +426,86 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.bySemanticsIdentifier('settings-health-sync'), findsOneWidget);
     expect(aiRow, findsNothing);
+  });
+
+  testWidgets('Use Apple Intelligence sits under Show AI Features where the '
+      'device can run it, and is its own switch', (tester) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 2.625;
+    addTearDown(tester.view.reset);
+    await locator.reset();
+    final backing = _MemoryStorage();
+    _register(storage: backing);
+    // Eligible, but switched off in the Settings app: still shown.
+    locator.registerSingleton<OnDeviceMealReader>(
+      _FakeOnDevice(OnDeviceModelAvailability.appleIntelligenceNotEnabled),
+    );
+
+    await tester.pumpWidget(_app());
+    await tester.pumpAndSettle();
+    final showAi = find.bySemanticsIdentifier('settings-show-ai');
+    final apple = find.bySemanticsIdentifier('settings-use-apple-intelligence');
+    final next = find.bySemanticsIdentifier('settings-nutrient-visibility');
+    await tester.scrollUntilVisible(
+      next,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+
+    final y = tester.getTopLeft;
+    expect(y(showAi).dy, lessThan(y(apple).dy));
+    expect(y(apple).dy, lessThan(y(next).dy));
+    expect(
+      find.descendant(
+        of: apple,
+        matching: find.text(
+          lookupS(const Locale('en')).settingsAppleIntelligenceOffSubtitle,
+        ),
+      ),
+      findsOneWidget,
+    );
+
+    await tester.ensureVisible(apple);
+    await tester.pumpAndSettle();
+    await tester.tap(apple);
+    await tester.pumpAndSettle();
+    expect(backing.store['AiOnDeviceOffTag'], 'true');
+
+    // Hiding the AI features leaves it, and its value, alone.
+    await tester.ensureVisible(showAi);
+    await tester.pumpAndSettle();
+    await tester.tap(showAi);
+    await tester.pumpAndSettle();
+    expect(apple, findsOneWidget);
+    expect(backing.store['AiOnDeviceOffTag'], 'true');
+  });
+
+  testWidgets('Use Apple Intelligence is absent where the device cannot run '
+      'it', (tester) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 2.625;
+    addTearDown(tester.view.reset);
+    await locator.reset();
+    _register();
+    locator.registerSingleton<OnDeviceMealReader>(
+      _FakeOnDevice(OnDeviceModelAvailability.deviceNotEligible),
+    );
+
+    await tester.pumpWidget(_app());
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.bySemanticsIdentifier('settings-nutrient-visibility'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.bySemanticsIdentifier('settings-show-ai'), findsOneWidget);
+    expect(
+      find.bySemanticsIdentifier('settings-use-apple-intelligence'),
+      findsNothing,
+    );
   });
 
   testWidgets('arguments that ask for nothing leave the screen alone', (

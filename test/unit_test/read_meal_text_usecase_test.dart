@@ -2,6 +2,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:opennutritracker/core/utils/ai_credential_storage.dart';
 import 'package:opennutritracker/features/add_meal/domain/meal_text_interpreter.dart';
+import 'package:opennutritracker/features/add_meal/domain/on_device_meal_reader.dart';
+import 'package:opennutritracker/features/add_meal/domain/usecase/correct_food_name_usecase.dart';
 import 'package:opennutritracker/features/add_meal/domain/usecase/read_meal_text_usecase.dart';
 import 'package:opennutritracker/features/add_meal/util/meal_text_parser.dart';
 
@@ -346,4 +348,347 @@ void main() {
       expect(reading.result.items[0].quantity, 2);
     });
   });
+
+  group('with a model on the device', () {
+    late _FakeOnDevice onDevice;
+
+    ReadMealTextUseCase useCaseOnDevice(_FakeInterpreter interpreter) =>
+        ReadMealTextUseCase(
+          credentials,
+          (_) => interpreter,
+          onDevice: onDevice,
+        );
+
+    const reviewed = MealTextParseResult(
+      items: [ParsedMealItem(query: 'toast', quantity: 100, unit: 'g')],
+      errors: [],
+    );
+
+    late _FakeInterpreter unused;
+
+    setUp(() {
+      onDevice = _FakeOnDevice(result: reviewed);
+      unused = _FakeInterpreter(
+        result: const MealTextParseResult(items: [], errors: []),
+      );
+    });
+
+    test('reviews the parser draft when nothing is configured', () async {
+      final reading = await useCaseOnDevice(
+        unused,
+      ).read('100g toast', localeCode: 'de');
+
+      expect(reading.reader, MealTextReader.onDeviceModel);
+      expect(reading.result, same(reviewed));
+      expect(reading.modelFailure, isNull);
+      expect(onDevice.sawInput, '100g toast');
+      expect(onDevice.sawDraft!.items.single.query, 'toast');
+      expect(onDevice.sawDraft!.items.single.quantity, 100);
+      expect(onDevice.sawLocale, 'de');
+      expect(onDevice.sawAvailabilityLocale, 'de');
+    });
+
+    test('reads the line while the configured model is paused', () async {
+      await credentials.writeApiKey('sk-test');
+      await credentials.setEnabled(false);
+
+      final reading = await useCaseOnDevice(unused).read('100g toast');
+
+      expect(reading.reader, MealTextReader.onDeviceModel);
+      expect(unused.calls, 0);
+    });
+
+    test('reads the line when the configured model fails, and still says '
+        'why it failed', () async {
+      await credentials.writeApiKey('sk-test');
+      final failing = _FakeInterpreter(
+        throws: const MealInterpreterException(
+          'unauthorized',
+          failure: MealInterpreterFailure.auth,
+        ),
+      );
+
+      final reading = await useCaseOnDevice(failing).read('100g toast');
+
+      expect(reading.reader, MealTextReader.onDeviceModel);
+      expect(reading.result, same(reviewed));
+      expect(reading.modelFailure, MealTextModelFailure.auth);
+    });
+
+    test('is not asked when the configured model answers', () async {
+      await credentials.writeApiKey('sk-test');
+      final answering = _FakeInterpreter(
+        result: const MealTextParseResult(
+          items: [ParsedMealItem(query: 'toast')],
+          errors: [],
+        ),
+      );
+
+      final reading = await useCaseOnDevice(answering).read('100g toast');
+
+      expect(reading.reader, MealTextReader.remoteModel);
+      expect(onDevice.reviews, 0);
+    });
+
+    test('is not asked while Use Apple Intelligence is off', () async {
+      await credentials.setOnDeviceEnabled(false);
+
+      final reading = await useCaseOnDevice(unused).read('100g toast');
+
+      expect(reading.reader, MealTextReader.parser);
+      expect(onDevice.reviews, 0);
+      expect(await useCaseOnDevice(unused).readsOnDevice(), isFalse);
+    });
+
+    test('still reads while the AI features are hidden', () async {
+      // Its own switch decides, not Show AI Features (#1518), which hides
+      // what talks to a provider; this model talks to none.
+      await credentials.setHidden(true);
+
+      final reading = await useCaseOnDevice(unused).read('100g toast');
+
+      expect(reading.reader, MealTextReader.onDeviceModel);
+    });
+
+    test('is not asked when the device cannot run it', () async {
+      onDevice.answer = OnDeviceModelAvailability.appleIntelligenceNotEnabled;
+
+      final reading = await useCaseOnDevice(unused).read('100g toast');
+
+      expect(reading.reader, MealTextReader.parser);
+      expect(reading.result.items.single.query, 'toast');
+      expect(onDevice.reviews, 0);
+    });
+
+    test('falls back to the parser in silence when it fails', () async {
+      onDevice = _FakeOnDevice(
+        throws: const MealInterpreterException(
+          'guardrail',
+          failure: MealInterpreterFailure.rejected,
+        ),
+      );
+
+      final reading = await useCaseOnDevice(unused).read('100g toast');
+
+      expect(reading.reader, MealTextReader.parser);
+      expect(reading.result.items.single.quantity, 100);
+      expect(reading.modelFailure, isNull);
+    });
+
+    test('keeps the configured model failure when both fail', () async {
+      await credentials.writeApiKey('sk-test');
+      onDevice = _FakeOnDevice(throws: StateError('a bug'));
+      final failing = _FakeInterpreter(
+        throws: const MealInterpreterException(
+          'no credit',
+          failure: MealInterpreterFailure.billing,
+        ),
+      );
+
+      final reading = await useCaseOnDevice(failing).read('100g toast');
+
+      expect(reading.reader, MealTextReader.parser);
+      expect(reading.result.items.single.query, 'toast');
+      expect(reading.modelFailure, MealTextModelFailure.billing);
+    });
+
+    test('an empty answer is trusted, as from any model', () async {
+      onDevice = _FakeOnDevice(
+        result: const MealTextParseResult(items: [], errors: []),
+      );
+
+      final reading = await useCaseOnDevice(
+        unused,
+      ).read('meine Steuererklärung und ein Tacker');
+
+      expect(reading.reader, MealTextReader.onDeviceModel);
+      expect(reading.result.items, isEmpty);
+    });
+
+    test(
+      'an amount the parser measured survives a review that lost it',
+      () async {
+        // As the model answered on a Mac: the litre became a portion word.
+        onDevice = _FakeOnDevice(
+          result: const MealTextParseResult(
+            items: [
+              ParsedMealItem(query: 'slices of pizza', quantity: 2),
+              ParsedMealItem(query: 'water', quantity: 1, portion: 'liter'),
+            ],
+            errors: [],
+          ),
+        );
+
+        final reading = await useCaseOnDevice(
+          unused,
+        ).read('2 slices of pizza, 1 l water');
+
+        final [pizza, water] = reading.result.items;
+        expect(pizza.quantity, 2);
+        expect(pizza.unit, isNull);
+        expect(water.query, 'water');
+        expect(water.quantity, 1000);
+        expect(water.unit, 'ml');
+        expect(water.portion, isNull);
+      },
+    );
+
+    test('a measured amount goes only to the food it measured', () async {
+      // `tea` is inside `steak`; a substring test gave the tea 200 g.
+      onDevice = _FakeOnDevice(
+        result: const MealTextParseResult(
+          items: [
+            ParsedMealItem(query: 'tea', quantity: 1, portion: 'cup'),
+            ParsedMealItem(query: 'steak', quantity: 200, unit: 'g'),
+          ],
+          errors: [],
+        ),
+      );
+
+      final reading = await useCaseOnDevice(
+        unused,
+      ).read('a cup of tea, 200 g steak');
+
+      final [tea, steak] = reading.result.items;
+      expect(tea.quantity, 1);
+      expect(tea.unit, isNull);
+      expect(tea.portion, 'cup');
+      expect(steak.quantity, 200);
+      expect(steak.unit, 'g');
+    });
+
+    test('an amount the parser cannot place stays with the model', () async {
+      // The parser reads `100g oats with 250 ml milk` as one row of 100 g,
+      // which names both foods. Whose 100 g it is cannot be told from that.
+      onDevice = _FakeOnDevice(
+        result: const MealTextParseResult(
+          items: [
+            ParsedMealItem(query: 'milk', quantity: 250, unit: 'ml'),
+            ParsedMealItem(query: 'oats', quantity: 100, unit: 'g'),
+          ],
+          errors: [],
+        ),
+      );
+
+      final reading = await useCaseOnDevice(
+        unused,
+      ).read('100g oats with 250 ml milk');
+
+      final [milk, oats] = reading.result.items;
+      expect(milk.quantity, 250);
+      expect(milk.unit, 'ml');
+      expect(oats.quantity, 100);
+      expect(oats.unit, 'g');
+    });
+
+    test('is warmed only when it will be the first to read', () async {
+      await useCaseOnDevice(unused).prewarmOnDevice();
+      expect(onDevice.prewarms, 1);
+
+      await credentials.writeApiKey('sk-test');
+      await useCaseOnDevice(unused).prewarmOnDevice();
+      expect(onDevice.prewarms, 1);
+    });
+  });
+
+  group('correcting a food name nothing matched', () {
+    Future<String?> correct(_FakeOnDevice onDevice, String name) =>
+        CorrectFoodNameUseCase(
+          credentials,
+          onDevice: onDevice,
+        ).correct(name, localeCode: 'en');
+
+    test('returns the respelling to search for', () async {
+      final onDevice = _FakeOnDevice(respelling: 'Chicken Schnitzel');
+
+      expect(await correct(onDevice, 'chicken snitzchel'), 'Chicken Schnitzel');
+      expect(onDevice.sawAvailabilityLocale, 'en');
+    });
+
+    test('is not asked while Use Apple Intelligence is off', () async {
+      await credentials.setOnDeviceEnabled(false);
+      final onDevice = _FakeOnDevice(respelling: 'chicken schnitzel');
+
+      expect(await correct(onDevice, 'chicken snitzchel'), isNull);
+      expect(onDevice.respellings, 0);
+    });
+
+    test('is not asked when the device cannot run it', () async {
+      final onDevice = _FakeOnDevice(respelling: 'chicken schnitzel')
+        ..answer = OnDeviceModelAvailability.unsupportedLocale;
+
+      expect(await correct(onDevice, 'chicken snitzchel'), isNull);
+      expect(onDevice.respellings, 0);
+    });
+
+    test('an answer that only changes the case is no respelling', () async {
+      final onDevice = _FakeOnDevice(respelling: 'Chicken Caesar Salad');
+
+      expect(await correct(onDevice, 'chicken caesar salad'), isNull);
+    });
+
+    test('an answer that names another food is refused', () async {
+      expect(await correct(_FakeOnDevice(respelling: 'tuna'), 'tofu'), isNull);
+      expect(
+        await correct(_FakeOnDevice(respelling: 'meatloaf'), 'Leberkäse'),
+        isNull,
+      );
+    });
+
+    test('a failure keeps the name as typed, in silence', () async {
+      final onDevice = _FakeOnDevice(
+        throws: const MealInterpreterException('timeout'),
+      );
+
+      expect(await correct(onDevice, 'chicken snitzchel'), isNull);
+    });
+  });
+}
+
+/// A device model whose availability, answer and failure a test sets.
+class _FakeOnDevice implements OnDeviceMealReader {
+  OnDeviceModelAvailability answer = OnDeviceModelAvailability.available;
+  final MealTextParseResult? result;
+  final Object? throws;
+  final String? respelling;
+
+  var reviews = 0;
+  var prewarms = 0;
+  var respellings = 0;
+  String? sawInput;
+  MealTextParseResult? sawDraft;
+  String? sawLocale;
+  String? sawAvailabilityLocale;
+
+  _FakeOnDevice({this.result, this.throws, this.respelling});
+
+  @override
+  Future<OnDeviceModelAvailability> availability({String? localeCode}) async {
+    sawAvailabilityLocale = localeCode;
+    return answer;
+  }
+
+  @override
+  Future<void> prewarm() async => prewarms++;
+
+  @override
+  Future<MealTextParseResult> review(
+    String input,
+    MealTextParseResult draft, {
+    String? localeCode,
+  }) async {
+    reviews++;
+    sawInput = input;
+    sawDraft = draft;
+    sawLocale = localeCode;
+    if (throws != null) throw throws!;
+    return result!;
+  }
+
+  @override
+  Future<String> correctFoodName(String name) async {
+    respellings++;
+    if (throws != null) throw throws!;
+    return respelling ?? name;
+  }
 }

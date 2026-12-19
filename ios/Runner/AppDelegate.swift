@@ -9,6 +9,11 @@ import UserNotifications
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
     GeneratedPluginRegistrant.register(with: self)
+    // Registered the way the generated plugins above are, so it is ready
+    // whenever they are.
+    if let registrar = registrar(forPlugin: "OnDeviceModelChannel") {
+      OnDeviceModelChannel.register(with: registrar)
+    }
     // Required by flutter_local_notifications so foreground notifications
     // are displayed instead of being silently dropped (#312).
     // FlutterAppDelegate already conforms to UNUserNotificationCenterDelegate,
