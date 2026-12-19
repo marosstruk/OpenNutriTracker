@@ -140,6 +140,42 @@ class MealTextParseResult {
   bool get hasErrors => errors.isNotEmpty;
 }
 
+/// True when [input] actually carries a unit — a number with one of the
+/// [_unitSymbol] symbols against it, in any of its segments.
+///
+/// Asked of the text the *model* was given, so a unit in its reply can be
+/// checked against whether one was ever there to report. #977: for
+/// `ein Glas Milch` anthropic answered `1 l` and openai answered
+/// `unit: "Glas"`. Neither is in the input; the enum happened to contain
+/// one of them, so the app multiplied by a thousand and logged 470 kcal for
+/// a glass of milk, while the other was dropped as unrecognised and came out
+/// right. Which of two wrong answers is harmless should not be decided by
+/// what the enum happens to spell.
+///
+/// Looks for a number with a unit symbol against it anywhere in a segment,
+/// not just where [_leadingQuantity] and [_trailingQuantity] look. The
+/// parser does not split on words, so `zwei Eier, 1 Apfel und 200 g Joghurt`
+/// leaves `200 g` in the middle of a segment that starts with a bare `1`.
+/// Asking only the ends answered "no unit", every unit in the reply was
+/// dropped, and the yoghurt became 200 servings.
+///
+/// Still a token test, never a substring one: `l` occurs inside `Glas`, so
+/// a substring test reports a unit in exactly the phrase this exists to
+/// catch. The symbol has to follow a number and end there, so `1 Glas`,
+/// `2 large eggs` and `3 lbs` state no unit, here as in the parser.
+bool textStatesAUnit(String input) =>
+    _segment(input).any(_statedQuantityAndUnit.hasMatch);
+
+/// A number and one of the [_unitSymbol] symbols, as [_leadingQuantity] and
+/// [_trailingQuantity] would read them: the number starts a segment or a
+/// word, and the symbol is not the start of a longer word.
+final _statedQuantityAndUnit = RegExp(
+  '(?<=^|\\s|$_unspacedScript)$_number\\s*$_unitSymbol'
+  '(?=\$|[^\\p{L}\\p{N}]|$_unspacedScript)',
+  caseSensitive: false,
+  unicode: true,
+);
+
 /// Applies the bounds [parseMealText] enforces to items that were extracted
 /// somewhere else.
 ///
@@ -163,27 +199,6 @@ class MealTextParseResult {
 /// near-miss: `2 tbsp` becoming `2 g` is a thirteenfold under-count nobody
 /// is shown, whereas a bare `2` is a number the row already knows how to
 /// question.
-/// True when [input] actually carries a unit — a number with one of the
-/// [_unitSymbol] symbols against it, in any of its segments.
-///
-/// Asked of the text the *model* was given, so a unit in its reply can be
-/// checked against whether one was ever there to report. #977: for
-/// `ein Glas Milch` anthropic answered `1 l` and openai answered
-/// `unit: "Glas"`. Neither is in the input; the enum happened to contain
-/// one of them, so the app multiplied by a thousand and logged 470 kcal for
-/// a glass of milk, while the other was dropped as unrecognised and came out
-/// right. Which of two wrong answers is harmless should not be decided by
-/// what the enum happens to spell.
-///
-/// Reuses the parser's own segmentation and extraction rather than scanning
-/// for the symbols, and that is the whole point: `l` occurs inside `Glas`,
-/// so a substring test reports a unit in exactly the phrase this exists to
-/// catch. [_leadingQuantity] and [_trailingQuantity] only see a unit when a
-/// number is against it.
-bool textStatesAUnit(String input) => _segment(
-  input,
-).any((segment) => _extractQuantityAndUnit(segment).unit != null);
-
 MealTextParseResult validateParsedMealItems(
   List<ParsedMealItem> candidates, {
   String? statedIn,
