@@ -238,8 +238,10 @@ and worked examples. Given the hosted models' longer rules, it put a unit and an
 row, `1 g` of apple, and dropped foods. It also writes a list of every food it sees before
 describing any of them; without that list it dropped the last food of a long line. A number and
 unit the parser read is kept even if the model loses it — one answer turned `1 l water` into a bare
-`1` — but only on the row that names that food in whole words: `tea` does not take the `200 g` of
-`steak`, and a parser row naming two foods gives its amount to neither.
+`1` — but only where the pairing is certain: the model's row has to name every word of the parser's
+food, and the two have to match one to one. `tea` does not take the `200 g` of `steak`, `milk` does
+not take the `100 g` of a parser row reading `oats with 250 ml milk`, and two parser rows of rice
+do not overwrite the one row the model merged them into.
 
 Measured on a Mac across 78 lines — clear, misspelt, vague and not food — it matched 74 of the 87
 foods named to the right product, against 14 for the parser alone, and read 29 of the 36 amounts

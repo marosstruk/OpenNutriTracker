@@ -235,13 +235,15 @@ class ReadMealTextUseCase {
   /// default serving. So a reviewed row for a food the parser measured takes
   /// the parser's amount, and keeps the model's name for it.
   ///
-  /// Only a row it certainly belongs to. Names are compared as whole words:
-  /// the same words, or failing that one name's words as a run inside the
-  /// other's. A substring test gave `tea` the `200 g` of `steak`. And a
-  /// measured parser row that more than one reviewed food could be — the
-  /// parser keeps `100g oats with 250 ml milk` as one row — gives its amount
-  /// to none of them, because nothing says whose it is; the model's own
-  /// amounts stand.
+  /// Only where the match is certain, so a number never lands on a food it
+  /// was not written for. The reviewed row has to name every word of the
+  /// parser's row, in order, as whole words: a substring test gave `tea` the
+  /// `200 g` of `steak`, and a looser word test gave `milk` the `100 g` of
+  /// the parser's single `oats with 250 ml milk` row. And the pairing has to
+  /// be one to one: a parser row more than one reviewed row could be, or a
+  /// reviewed row more than one parser row could be — `100g rice, 200g rice`
+  /// read as one `rice` — gives nothing back, and the model's own amounts
+  /// stand.
   static MealTextParseResult _keepMeasuredAmounts(
     MealTextParseResult reviewed,
     MealTextParseResult draft,
@@ -253,29 +255,29 @@ class ReadMealTextUseCase {
     if (measured.isEmpty) return reviewed;
     final items = [...reviewed.items];
     final names = [for (final item in items) _words(item.query)];
-    final claimed = <int>{};
-    var restored = false;
-    for (final source in measured) {
-      final words = _words(source.query);
-      var matches = [
-        for (var i = 0; i < items.length; i++)
-          if (names[i].length == words.length && _hasRun(names[i], words)) i,
-      ];
-      if (matches.isEmpty) {
-        matches = [
+    final covering = [
+      for (final source in measured)
+        [
           for (var i = 0; i < items.length; i++)
-            if (_hasRun(words, names[i]) || _hasRun(names[i], words)) i,
-        ];
+            if (_hasRun(names[i], _words(source.query))) i,
+        ],
+    ];
+    var restored = false;
+    for (var m = 0; m < measured.length; m++) {
+      if (covering[m].length != 1) continue;
+      final target = covering[m].single;
+      if (covering.where((rows) => rows.contains(target)).length != 1) {
+        continue;
       }
-      if (matches.length != 1 || !claimed.add(matches.single)) continue;
-      final item = items[matches.single];
+      final source = measured[m];
+      final item = items[target];
       if (item.quantity == source.quantity &&
           item.unit == source.unit &&
           item.portion == source.portion) {
         continue;
       }
       restored = true;
-      items[matches.single] = ParsedMealItem(
+      items[target] = ParsedMealItem(
         query: item.query,
         quantity: source.quantity,
         unit: source.unit,

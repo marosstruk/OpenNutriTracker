@@ -581,6 +581,45 @@ void main() {
       expect(oats.unit, 'g');
     });
 
+    test('a row that names only part of a parser row takes nothing from '
+        'it', () async {
+      // The parser's one row is `oats with 250 ml milk`, at 100 g. `milk`
+      // is in it; that does not make the 100 g the milk's.
+      onDevice = _FakeOnDevice(
+        result: const MealTextParseResult(
+          items: [
+            ParsedMealItem(query: 'oatmeal', quantity: 100, unit: 'g'),
+            ParsedMealItem(query: 'milk', quantity: 250, unit: 'ml'),
+          ],
+          errors: [],
+        ),
+      );
+
+      final reading = await useCaseOnDevice(
+        unused,
+      ).read('100g oats with 250 ml milk');
+
+      final [oatmeal, milk] = reading.result.items;
+      expect(oatmeal.quantity, 100);
+      expect(milk.quantity, 250);
+      expect(milk.unit, 'ml');
+    });
+
+    test('rows the model merged keep the model\'s total', () async {
+      onDevice = _FakeOnDevice(
+        result: const MealTextParseResult(
+          items: [ParsedMealItem(query: 'rice', quantity: 300, unit: 'g')],
+          errors: [],
+        ),
+      );
+
+      final reading = await useCaseOnDevice(
+        unused,
+      ).read('100g rice, 200g rice');
+
+      expect(reading.result.items.single.quantity, 300);
+    });
+
     test('is warmed only when it will be the first to read', () async {
       await useCaseOnDevice(unused).prewarmOnDevice();
       expect(onDevice.prewarms, 1);
