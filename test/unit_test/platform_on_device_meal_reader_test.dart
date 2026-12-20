@@ -150,6 +150,38 @@ void main() {
       expect(result.errors.single, isA<QuantityTooLargeError>());
     });
 
+    test('a count of 1 nothing in the line supports goes', () async {
+      // As the model answered: a mashed potato nobody counted, which the
+      // food's first portion turned into one 450 g pack.
+      reply('''
+{"items": [
+  {"query": "chicken schnitzel", "quantity": 1, "portion": "serving"},
+  {"query": "mashed potatoes", "quantity": 1},
+  {"query": "toast", "quantity": 1, "portion": "slice"},
+  {"query": "eggs", "quantity": 2}
+]}''');
+
+      final result = await reader.review(
+        'chicken schnitzel with mashed potatoes, a slice of toast, two eggs',
+        draft,
+      );
+
+      final [schnitzel, potatoes, toast, eggs] = result.items;
+      expect(schnitzel.quantity, isNull);
+      expect(potatoes.quantity, isNull);
+      // A measure the model names is a count the user gave.
+      expect(toast.quantity, 1);
+      expect(eggs.quantity, 2);
+    });
+
+    test('a 1 the user typed stays', () async {
+      reply('{"items": [{"query": "apple", "quantity": 1}]}');
+
+      final result = await reader.review('1x apple', draft);
+
+      expect(result.items.single.quantity, 1);
+    });
+
     test('a native failure carries its code and not the line', () async {
       answer((call) async => throw PlatformException(code: 'guardrail'));
 

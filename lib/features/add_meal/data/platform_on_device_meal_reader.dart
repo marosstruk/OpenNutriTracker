@@ -227,11 +227,72 @@ class PlatformOnDeviceMealReader implements OnDeviceMealReader {
       timeout: timeout,
     );
 
-    return validateParsedMealItems(
-      mealItemsFromJson(decoded['items']),
-      statedIn: trimmed,
+    return _withoutUnstatedOnes(
+      validateParsedMealItems(
+        mealItemsFromJson(decoded['items']),
+        statedIn: trimmed,
+      ),
+      trimmed,
     );
   }
+
+  /// [result] without a count of 1 that nothing in [line] supports.
+  ///
+  /// Measured on 78 lines, the model put a count on 32 of the 42 foods whose
+  /// line gave no amount, every one of them 1, and a bare count takes the
+  /// food's own portion: `mashed potato’s` became one 450 g pack, shown as
+  /// settled. Without the count the row falls back to the food's serving, or
+  /// to a default it marks as not stated, as it does for the parser.
+  ///
+  /// A 1 stays when the line has a `1`, or with a household measure the
+  /// instructions name, which a model reports only when there is one to
+  /// report. It goes for `a banana` too, whose `a` cannot be told from no
+  /// amount at all without a word list per language; that row lands on the
+  /// banana's own serving, which is one banana. Counts above 1 were never
+  /// invented, and stay.
+  static MealTextParseResult _withoutUnstatedOnes(
+    MealTextParseResult result,
+    String line,
+  ) {
+    final hasOne = _numberOrWord
+        .allMatches(line)
+        .any((match) => match.group(0) == '1');
+    if (hasOne) return result;
+    return MealTextParseResult(
+      items: [
+        for (final item in result.items)
+          item.quantity == 1 &&
+                  item.unit == null &&
+                  !_householdMeasures.contains(item.portion?.toLowerCase())
+              ? ParsedMealItem(query: item.query, portion: item.portion)
+              : item,
+      ],
+      errors: result.errors,
+    );
+  }
+
+  /// The measures [instructions] lists, their short forms, and the
+  /// containers a meal is counted in. `piece` and `serving` are left out: the
+  /// model puts them on foods nobody counted.
+  static const _householdMeasures = {
+    'slice',
+    'cup',
+    'glass',
+    'tablespoon',
+    'tbsp',
+    'teaspoon',
+    'tsp',
+    'bowl',
+    'can',
+    'bottle',
+    'handful',
+    'small',
+    'medium',
+    'large',
+  };
+
+  /// `1x` reads as `1` and `x`.
+  static final _numberOrWord = RegExp(r'\p{N}+|\p{L}+', unicode: true);
 
   @override
   Future<String> correctFoodName(String name) async {

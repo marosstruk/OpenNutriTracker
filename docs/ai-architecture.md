@@ -246,11 +246,20 @@ not take the `100 g` of a parser row reading `oats with 250 ml milk`, and two pa
 do not overwrite the one row the model merged them into.
 
 Measured on a Mac across 78 lines — clear, misspelt, vague and not food — it matched 74 of the 87
-foods named to the right product, against 14 for the parser alone, and read 29 of the 36 amounts
-stated. It still misses some splits (*"Joghurd mit Himbeeren"* stayed one row), and it is weakest
-on lines that are not food: it drops some outright, but turns others into clean words the search
-can match — *"ibuprofen 400 mg"* became a row for Ibuprofen — where the parser's whole sentence
-usually matched nothing. Each answer took about two seconds.
+foods named to the right product, against 14 for the parser alone. It still misses some splits
+(*"Joghurd mit Himbeeren"* stayed one row), and it is weakest on lines that are not food: it drops
+some outright, but turns others into clean words the search can match — *"ibuprofen 400 mg"*
+became a row for Ibuprofen — where the parser's whole sentence usually matched nothing. Each answer
+took about two seconds.
+
+**A count of 1 needs something in the line behind it.** The model put a count on 32 of the 42
+foods whose line gave no amount, every one of them 1, and a bare count takes the food's own
+portion: *"mashed potato’s"* became one 450 g pack, shown as settled. So a 1 stays only when the
+line has a `1` in it, or with a household measure the model names (*"a slice"*, *"a glass"*); any
+other 1 is dropped and the row falls back to the food's serving, or to a default marked as not
+stated, as for the parser. Measured again, 1 of 46 such foods kept a count. The cost is the `a` in
+*"a banana"*, which cannot be told from no amount without a word list per language: 16 of the 36
+stated amounts now come through as numbers, against 29 before, and the rest land on that fallback.
 
 **It passes the same gates as a hosted model.** It generates against `mealItemsToolSchema`, with
 only the list of foods in front, converted to Apple's guided-generation schema, so it has nowhere
