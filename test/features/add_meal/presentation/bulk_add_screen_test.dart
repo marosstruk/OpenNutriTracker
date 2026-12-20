@@ -427,6 +427,12 @@ class _AlwaysFailsInterpreter implements MealTextInterpreter {
 
 /// A device model that is present and confirms the parser's draft as is.
 class _ReviewingOnDevice implements OnDeviceMealReader {
+  /// Answers that the line names no food, as the model does for one that
+  /// is not a meal.
+  final bool findsNoFood;
+
+  _ReviewingOnDevice({this.findsNoFood = false});
+
   @override
   Future<OnDeviceModelAvailability> availability({String? localeCode}) async =>
       OnDeviceModelAvailability.available;
@@ -439,7 +445,8 @@ class _ReviewingOnDevice implements OnDeviceMealReader {
     String input,
     MealTextParseResult draft, {
     String? localeCode,
-  }) async => draft;
+  }) async =>
+      findsNoFood ? const MealTextParseResult(items: [], errors: []) : draft;
 
   @override
   Future<String> correctFoodName(String name) async => name;
@@ -747,6 +754,33 @@ void main() {
       findsOneWidget,
     );
     expect(find.textContaining('Toast'), findsWidgets);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a rejected key is still announced when the device model then '
+      'finds no food', (tester) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 2.625;
+    addTearDown(tester.view.reset);
+
+    await _registerWithFailingReader(
+      const {},
+      const MealInterpreterException(
+        'unauthorized',
+        failure: MealInterpreterFailure.auth,
+        statusCode: 401,
+      ),
+      onDevice: _ReviewingOnDevice(findsNoFood: true),
+    );
+
+    await tester.pumpWidget(_app());
+    await tester.pumpAndSettle();
+    await _parse(tester, 'my tax return and a stapler');
+
+    final s = lookupS(const Locale('en'));
+    expect(find.text(s.bulkAddNothingToLogLabel), findsOneWidget);
+    expect(find.text(s.bulkAddModelKeyRejectedLabel), findsOneWidget);
+    expect(find.text(s.bulkAddReadOnDeviceInsteadLabel), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
