@@ -140,11 +140,10 @@ class MealTextParseResult {
   bool get hasErrors => errors.isNotEmpty;
 }
 
-/// True when [input] actually carries a unit — a number with one of the
-/// [_unitSymbol] symbols against it, in any of its segments.
+/// Every number-and-unit [input] states, normalized as [parseMealText]
+/// normalizes them, so `1,5 l` is (1500, ml) and `1 lb` is grams.
 ///
-/// Asked of the text the *model* was given, so a unit in its reply can be
-/// checked against whether one was ever there to report. #977: for
+/// What a unit in a model's reply is checked against. #977: for
 /// `ein Glas Milch` anthropic answered `1 l` and openai answered
 /// `unit: "Glas"`. Neither is in the input; the enum happened to contain
 /// one of them, so the app multiplied by a thousand and logged 470 kcal for
@@ -152,29 +151,53 @@ class MealTextParseResult {
 /// right. Which of two wrong answers is harmless should not be decided by
 /// what the enum happens to spell.
 ///
-/// Looks for a number with a unit symbol against it anywhere in a segment,
-/// not just where [_leadingQuantity] and [_trailingQuantity] look. The
-/// parser does not split on words, so `zwei Eier, 1 Apfel und 200 g Joghurt`
-/// leaves `200 g` in the middle of a segment that starts with a bare `1`.
-/// Asking only the ends answered "no unit", every unit in the reply was
-/// dropped, and the yoghurt became 200 servings.
+/// Looks anywhere in a segment, not just where [_leadingQuantity] and
+/// [_trailingQuantity] look: the parser does not split on words, so
+/// `zwei Eier, 1 Apfel und 200 g Joghurt` leaves `200 g` in the middle of a
+/// segment that starts with a bare `1`.
 ///
-/// Still a token test, never a substring one: `l` occurs inside `Glas`, so
-/// a substring test reports a unit in exactly the phrase this exists to
-/// catch. The symbol has to follow a number and end there, so `1 Glas`,
+/// A token test, never a substring one: `l` occurs inside `Glas`, so a
+/// substring test finds a unit in exactly the phrase this exists to catch.
+/// The symbol has to follow a number and end there, so `1 Glas`,
 /// `2 large eggs` and `3 lbs` state no unit, here as in the parser.
-bool textStatesAUnit(String input) =>
-    _segment(input).any(_statedQuantityAndUnit.hasMatch);
+List<(double, String)> _statedAmounts(String input) => [
+  for (final segment in _segment(input))
+    for (final match in _statedQuantityAndUnit.allMatches(segment))
+      _normalizeUnitAndQuantity(
+        _parseQuantity(match.group(1)!),
+        match.group(2)!.toLowerCase(),
+      ),
+];
+
+/// True when [stated] holds [quantity] in [unit], both already normalized.
+bool _isStated(List<(double, String)> stated, double quantity, String unit) =>
+    stated.any(
+      (s) =>
+          s.$2 == unit && (s.$1 - quantity).abs() <= 1e-6 * s.$1.abs() + 1e-9,
+    );
 
 /// A number and one of the [_unitSymbol] symbols, as [_leadingQuantity] and
 /// [_trailingQuantity] would read them: the number starts a segment or a
 /// word, and the symbol is not the start of a longer word.
 final _statedQuantityAndUnit = RegExp(
-  '(?<=^|\\s|$_unspacedScript)$_number\\s*$_unitSymbol'
+  '(?<=^|\\s|$_unspacedScript)($_number)\\s*($_unitSymbol)'
   '(?=\$|[^\\p{L}\\p{N}]|$_unspacedScript)',
   caseSensitive: false,
   unicode: true,
 );
+
+/// True when [item] has no unit to check, or [stated] holds its amount in
+/// that unit, both normalized the same way.
+bool _unitIsStated(ParsedMealItem item, List<(double, String)> stated) {
+  final quantity = item.quantity;
+  final unit = item.unit?.toLowerCase();
+  if (unit == null || quantity == null || !quantity.isFinite) return true;
+  final (normalized, normalizedUnit) = _normalizeUnitAndQuantity(
+    quantity,
+    unit,
+  );
+  return _isStated(stated, normalized, normalizedUnit);
+}
 
 /// Applies the bounds [parseMealText] enforces to items that were extracted
 /// somewhere else.
@@ -210,19 +233,24 @@ MealTextParseResult validateParsedMealItems(
   // how openai's `unit: "Glas"` arrives at the right figure today, by being
   // unrecognised rather than by being right. #977.
   //
-  // Whole-input rather than per-item: a model's rows do not map onto text
-  // segments reliably enough to ask the question per row, and `100g Toast,
-  // 2 Eier` states a unit, so nothing there changes. It is a narrowing of
-  // today's behaviour, not a replacement for it.
-  if (statedIn != null && !textStatesAUnit(statedIn)) {
+  // Per item, by value: a unit stays only where the text states that same
+  // amount in it. A model's rows do not map onto the text's segments, but
+  // its numbers do — the rules it is given say to report them as written.
+  // Asking the whole line instead let one stated unit vouch for every row:
+  // in `ein Glas Milch und 100g Toast` the toast's `100g` kept a `1 l` of
+  // milk nobody wrote, the #977 failure back again.
+  if (statedIn != null) {
+    final stated = _statedAmounts(statedIn);
     candidates = [
       for (final c in candidates)
-        ParsedMealItem(
-          query: c.query,
-          quantity: c.quantity,
-          unit: null,
-          portion: c.portion,
-        ),
+        _unitIsStated(c, stated)
+            ? c
+            : ParsedMealItem(
+                query: c.query,
+                quantity: c.quantity,
+                unit: null,
+                portion: c.portion,
+              ),
     ];
   }
 
