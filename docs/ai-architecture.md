@@ -13,8 +13,8 @@ pays no provider.
 
 The one part that needs no setup runs entirely on the phone: on an iPhone with Apple Intelligence,
 the model built into iOS checks the offline parser's reading of a typed meal whenever no model you
-configured answers. Nothing it reads leaves the device — see
-[On the device](#on-the-device-apple-intelligence-checks-the-parser).
+configured answers. The model sends nothing anywhere; the food names it reads are then searched
+online like any typed name — see [On the device](#on-the-device-apple-intelligence-checks-the-parser).
 
 ## Table of contents
 
@@ -280,7 +280,9 @@ row that matched is never asked about.
 
 Only the on-device model is used, never Private Cloud Compute, and the app's language is checked
 against the languages the model supports before anything is asked. Neither the line nor the reply
-reaches a log on either side of the channel: a failure crosses it as a code.
+reaches a log on either side of the channel: a failure crosses it as a code. What does leave the
+phone is what always did: the food names, now the model's, and any respelling of them, are searched
+in Open Food Facts and the backend sources the user has enabled, exactly as the parser's rows are.
 
 ## A photo, end to end
 
@@ -617,10 +619,11 @@ address**. An IPv4-only check would never have seen where the connection actuall
 - **No photo kept.** Not in the documents directory, not in an export, not for a retry.
 - **No silent provider substitution.** A provider name this build does not recognise refuses to
   send rather than falling back to a default.
-- **Not on by default.** Nothing leaves the device until a credential is stored, and the feature
+- **Not on by default.** Nothing is sent to a model until a credential is stored, and the feature
   carries an Experimental label whose exit criteria are stated in the README. The device's own
-  model is the exception to *on*, not to *leaving*: it needs no credential because nothing it
-  reads leaves the phone, and its own *Use Apple Intelligence* switch turns it off.
+  model is the exception to *on*, not to *sending*: it needs no credential because it sends nothing
+  anywhere, and its own *Use Apple Intelligence* switch turns it off. The food names it reads are
+  searched in the food databases like any typed name.
 
 ## Code map
 
