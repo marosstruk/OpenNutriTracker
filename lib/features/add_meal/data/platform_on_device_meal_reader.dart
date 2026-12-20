@@ -244,32 +244,61 @@ class PlatformOnDeviceMealReader implements OnDeviceMealReader {
   /// settled. Without the count the row falls back to the food's serving, or
   /// to a default it marks as not stated, as it does for the parser.
   ///
-  /// A 1 stays when the line has a `1`, or with a household measure the
+  /// A 1 stays when the line writes a `1` for that food — the number on its
+  /// own, not inside `0.1`, with the food's name among the next two words
+  /// and no comma or other number between — or with a household measure the
   /// instructions name, which a model reports only when there is one to
-  /// report. It goes for `a banana` too, whose `a` cannot be told from no
-  /// amount at all without a word list per language; that row lands on the
-  /// banana's own serving, which is one banana. Counts above 1 were never
-  /// invented, and stay.
+  /// report. One `1` used to vouch for every row, so in `1 egg with mashed
+  /// potatoes` the potatoes kept a count nobody gave them.
+  ///
+  /// It goes for `a banana` too, whose `a` cannot be told from no amount at
+  /// all without a word list per language; that row lands on the banana's
+  /// own serving, which is one banana. Counts above 1 were never invented,
+  /// and stay.
   static MealTextParseResult _withoutUnstatedOnes(
     MealTextParseResult result,
     String line,
   ) {
-    final hasOne = _numberOrWord
-        .allMatches(line)
-        .any((match) => match.group(0) == '1');
-    if (hasOne) return result;
+    final tokens = [
+      for (final match in _token.allMatches(line.toLowerCase()))
+        match.group(0)!,
+    ];
     return MealTextParseResult(
       items: [
         for (final item in result.items)
           item.quantity == 1 &&
                   item.unit == null &&
-                  !_householdMeasures.contains(item.portion?.toLowerCase())
+                  !_householdMeasures.contains(item.portion?.toLowerCase()) &&
+                  !_writesOneFor(tokens, item.query)
               ? ParsedMealItem(query: item.query, portion: item.portion)
               : item,
       ],
       errors: result.errors,
     );
   }
+
+  /// True when [tokens] hold a `1` followed, within two words and before
+  /// any separator or other number, by the first word of [food].
+  static bool _writesOneFor(List<String> tokens, String food) {
+    final name = _letterRun.firstMatch(food.toLowerCase())?.group(0);
+    if (name == null) return false;
+    for (var i = 0; i < tokens.length; i++) {
+      if (tokens[i] != '1') continue;
+      var words = 0;
+      for (var j = i + 1; j < tokens.length && words < 2; j++) {
+        final token = tokens[j];
+        if (!_letterRun.hasMatch(token)) break;
+        words++;
+        if (_sameWord(token, name)) return true;
+      }
+    }
+    return false;
+  }
+
+  /// The same word, or one the other's plural: `egg` and `eggs`.
+  static bool _sameWord(String a, String b) =>
+      a == b ||
+      (a.length >= 3 && b.length >= 3 && (a.startsWith(b) || b.startsWith(a)));
 
   /// The measures [instructions] lists, their short forms, and the
   /// containers a meal is counted in. `piece` and `serving` are left out: the
@@ -291,8 +320,15 @@ class PlatformOnDeviceMealReader implements OnDeviceMealReader {
     'large',
   };
 
+  /// A whole number (`0.1` and `1,5` are one token each, never a `1`), a run
+  /// of letters, or a separator, which ends the words a number can count.
   /// `1x` reads as `1` and `x`.
-  static final _numberOrWord = RegExp(r'\p{N}+|\p{L}+', unicode: true);
+  static final _token = RegExp(
+    r'\d+(?:[.,]\d+)?|\p{L}+|[,;+\n、，；]',
+    unicode: true,
+  );
+
+  static final _letterRun = RegExp(r'^\p{L}+', unicode: true);
 
   @override
   Future<String> correctFoodName(String name) async {

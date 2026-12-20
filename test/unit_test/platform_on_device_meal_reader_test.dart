@@ -182,6 +182,30 @@ void main() {
       expect(result.items.single.quantity, 1);
     });
 
+    test('a 1 vouches only for the food it was written for', () async {
+      reply('''
+{"items": [
+  {"query": "egg", "quantity": 1},
+  {"query": "mashed potatoes", "quantity": 1}
+]}''');
+
+      final [egg, potatoes] = (await reader.review(
+        '1 egg with mashed potatoes',
+        draft,
+      )).items;
+
+      expect(egg.quantity, 1);
+      expect(potatoes.quantity, isNull);
+    });
+
+    test('a decimal is not a 1', () async {
+      reply('{"items": [{"query": "crackers", "quantity": 1}]}');
+
+      final result = await reader.review('0.1 l milk and crackers', draft);
+
+      expect(result.items.single.quantity, isNull);
+    });
+
     test('a native failure carries its code and not the line', () async {
       answer((call) async => throw PlatformException(code: 'guardrail'));
 
