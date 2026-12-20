@@ -55,14 +55,35 @@ class CorrectFoodNameUseCase {
     return answer;
   }
 
-  /// True when [to] is within one edit per three characters of [from],
-  /// ignoring case: `chicken snitzchel` → `chicken schnitzel` is four in
-  /// seventeen. Far enough for the typos measured, too near to swap one food
-  /// for another — `tofu` → `tuna` is three in four, `kale` → `cake` two.
+  /// True when [to] respells [from] word by word, ignoring case: the same
+  /// number of words, each either unchanged, within one edit per three of
+  /// its own letters, or — from six letters up — the same letters in another
+  /// order, which is how `snitzchel` reaches `schnitzel`.
+  ///
+  /// Per word, because a bound over the whole name grows with the words that
+  /// did not change: `fried tofu` → `fried tuna` passed as three edits in
+  /// ten. Measured per word, `tofu` → `tuna` is three in four, and `kale` →
+  /// `cake` two in four, and both are refused.
   static bool _isRespelling(String from, String to) {
-    final a = from.toLowerCase();
-    final b = to.toLowerCase();
-    return _editDistance(a, b) <= math.max(1, a.length ~/ 3);
+    final a = from.toLowerCase().split(_space);
+    final b = to.toLowerCase().split(_space);
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] == b[i]) continue;
+      if (_editDistance(a[i], b[i]) <= math.max(1, a[i].length ~/ 3)) {
+        continue;
+      }
+      if (a[i].length >= 6 && _sameLetters(a[i], b[i])) continue;
+      return false;
+    }
+    return true;
+  }
+
+  static final _space = RegExp(r'\s+');
+
+  static bool _sameLetters(String a, String b) {
+    if (a.length != b.length) return false;
+    return (a.split('')..sort()).join() == (b.split('')..sort()).join();
   }
 
   /// Optimal string alignment distance: insertions, deletions,

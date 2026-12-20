@@ -270,8 +270,10 @@ asking it to fix them there corrected none of seven misspelt lines.
 So when a row's search comes back empty, whichever reader produced it, the model is asked one
 narrow question: how is this food name spelt? The row is searched once more under the answer, and
 says *Spelling corrected by Apple Intelligence* if that finds something. Only a respelling is
-accepted — at most one edit for every three letters — because the model also "corrects" what was
-right, and sometimes translates: `Brötchen` became `Brätchen`, `Pfannkuchn` became `Pancakes`. A
+accepted, word by word — each changed word at most one edit for every three of its letters, or the
+same letters rearranged from six letters up (`snitzchel`) — because the model also "corrects" what
+was right, and sometimes translates: `Brötchen` became `Brätchen`, `Pfannkuchn` became `Pancakes`.
+Per word, so an unchanged word cannot widen the allowance: `fried tofu` → `fried tuna` is refused. A
 row that matched is never asked about.
 
 Only the on-device model is used, never Private Cloud Compute, and the app's language is checked

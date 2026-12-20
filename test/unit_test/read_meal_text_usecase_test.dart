@@ -674,6 +674,21 @@ void main() {
       );
     });
 
+    test('a word that did not change does not widen the allowance for one '
+        'that did', () async {
+      expect(
+        await correct(_FakeOnDevice(respelling: 'fried tuna'), 'fried tofu'),
+        isNull,
+      );
+      expect(
+        await correct(
+          _FakeOnDevice(respelling: 'mashed potatoes'),
+          'mashed potato’s',
+        ),
+        'mashed potatoes',
+      );
+    });
+
     test('a failure keeps the name as typed, in silence', () async {
       final onDevice = _FakeOnDevice(
         throws: const MealInterpreterException('timeout'),
