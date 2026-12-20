@@ -483,7 +483,22 @@ void main() {
 
       await storage.setOnDeviceEnabled(true);
       expect(await storage.isOnDeviceEnabled(), isTrue);
-      expect(backing.store.containsKey('AiOnDeviceOffTag'), isFalse);
+      expect(backing.store['AiOnDeviceTag'], 'on');
+    });
+
+    test('starts off for someone who had already hidden the AI features, '
+        'and stays their choice after', () async {
+      // #1518: hiding them before this model existed was a choice of no AI.
+      await storage.setHidden(true);
+
+      expect(await storage.isOnDeviceEnabled(), isFalse);
+
+      // Settled once: showing the features again does not switch it on.
+      await storage.setHidden(false);
+      expect(await storage.isOnDeviceEnabled(), isFalse);
+
+      await storage.setOnDeviceEnabled(true);
+      expect(await storage.isOnDeviceEnabled(), isTrue);
     });
   });
 

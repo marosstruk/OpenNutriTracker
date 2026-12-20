@@ -226,10 +226,12 @@ platform channel. It is asked when nothing is configured, when the configured mo
 when the configured model failed — after the failure has been classified, so a rejected key is
 still announced. It has a switch of its own, *Use Apple Intelligence*, right under *Show AI
 Features* in Settings: shown only where the device can run the model (switched off in the Settings
-app or still downloading counts, and the subtitle says which), and on until turned off. The two
-are independent. *Show AI Features* hides what talks to a provider, and this model talks to none,
-so it reads typed meals while the AI features are hidden unless its own switch is off. Android has
-no implementation, and answers *unavailable*.
+app or still downloading counts, and the subtitle says which), and on until turned off — except for
+someone who had already hidden the AI features when it arrived, for whom it starts off: hiding them
+was a choice of no AI, and an update is not a change of mind. That starting value is settled once.
+After it the two are independent. *Show AI Features* hides what talks to a provider, and this
+model talks to none, so it reads typed meals while the AI features are hidden unless its own
+switch is off. Android has no implementation, and answers *unavailable*.
 
 **It reviews rather than reads.** It is handed the line *and the parser's rows* as a hint, to fix
 what the parser misses: foods joined by *and* or a comma, amounts written as words, household

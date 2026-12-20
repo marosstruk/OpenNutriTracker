@@ -301,8 +301,9 @@ class AiCredentialStorage {
   /// Whether the user has hidden the AI features altogether (#1518).
   static const _hiddenTag = 'AiAssistHiddenTag';
 
-  /// Set while *Use Apple Intelligence* is off; see [isOnDeviceEnabled].
-  static const _onDeviceOffTag = 'AiOnDeviceOffTag';
+  /// `on` or `off`, the *Use Apple Intelligence* switch; see
+  /// [isOnDeviceEnabled].
+  static const _onDeviceTag = 'AiOnDeviceTag';
 
   /// The last value [isHidden] read or [setHidden] wrote, so a screen can lay
   /// out its first frame without waiting on the keystore; see
@@ -1374,22 +1375,34 @@ class AiCredentialStorage {
   }
 
   /// Whether the model built into the device may read typed meals — the
-  /// *Use Apple Intelligence* switch. On unless the user turned it off.
+  /// *Use Apple Intelligence* switch.
   ///
   /// Independent of [isHidden]. That switch is about what is shown and what
   /// is sent to a provider; this model is shown under its own switch and
   /// sends nothing anywhere, so the two are decided separately.
-  Future<bool> isOnDeviceEnabled() async =>
-      await _storage.read(key: _onDeviceOffTag) != 'true';
+  ///
+  /// Except once. The first time this is asked it settles a starting value
+  /// and keeps it: on, unless the AI features are already hidden. Someone
+  /// who hid them before this model existed (#1518) chose no AI at all, and
+  /// an update is not them changing their mind. After that, only
+  /// [setOnDeviceEnabled] changes it.
+  Future<bool> isOnDeviceEnabled() async {
+    final stored = await _storage.read(key: _onDeviceTag);
+    if (stored != null) return stored == 'on';
+    final enabled = !await isHidden();
+    try {
+      await _storage.write(key: _onDeviceTag, value: enabled ? 'on' : 'off');
+    } catch (_) {
+      // Asked again next time, and answered the same way until the AI
+      // features are shown or hidden. A failed write must not stop a meal
+      // being read.
+    }
+    return enabled;
+  }
 
   /// Turns the device's own model on or off; see [isOnDeviceEnabled].
-  Future<void> setOnDeviceEnabled(bool enabled) async {
-    if (enabled) {
-      await _storage.delete(key: _onDeviceOffTag);
-    } else {
-      await _storage.write(key: _onDeviceOffTag, value: 'true');
-    }
-  }
+  Future<void> setOnDeviceEnabled(bool enabled) =>
+      _storage.write(key: _onDeviceTag, value: enabled ? 'on' : 'off');
 
   /// Turns the feature off without forgetting the keys, so switching it back
   /// on does not mean finding a credential again. Enabling an **unusable**

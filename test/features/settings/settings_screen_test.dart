@@ -470,7 +470,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(apple);
     await tester.pumpAndSettle();
-    expect(backing.store['AiOnDeviceOffTag'], 'true');
+    expect(backing.store['AiOnDeviceTag'], 'off');
 
     // Hiding the AI features leaves it, and its value, alone.
     await tester.ensureVisible(showAi);
@@ -478,7 +478,7 @@ void main() {
     await tester.tap(showAi);
     await tester.pumpAndSettle();
     expect(apple, findsOneWidget);
-    expect(backing.store['AiOnDeviceOffTag'], 'true');
+    expect(backing.store['AiOnDeviceTag'], 'off');
   });
 
   testWidgets('Use Apple Intelligence is absent where the device cannot run '

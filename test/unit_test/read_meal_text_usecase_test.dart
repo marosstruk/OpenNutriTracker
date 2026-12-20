@@ -443,11 +443,22 @@ void main() {
     test('still reads while the AI features are hidden', () async {
       // Its own switch decides, not Show AI Features (#1518), which hides
       // what talks to a provider; this model talks to none.
+      await credentials.setOnDeviceEnabled(true);
       await credentials.setHidden(true);
 
       final reading = await useCaseOnDevice(unused).read('100g toast');
 
       expect(reading.reader, MealTextReader.onDeviceModel);
+    });
+
+    test('is not asked for someone who hid the AI features before it '
+        'arrived', () async {
+      await credentials.setHidden(true);
+
+      final reading = await useCaseOnDevice(unused).read('100g toast');
+
+      expect(reading.reader, MealTextReader.parser);
+      expect(onDevice.reviews, 0);
     });
 
     test('is not asked when the device cannot run it', () async {
