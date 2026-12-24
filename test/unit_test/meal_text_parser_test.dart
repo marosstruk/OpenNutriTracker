@@ -567,6 +567,34 @@ void main() {
       expect(result.items.single.quantity, 1500);
     });
 
+    test('the same amount in the schema\'s other spelling counts', () {
+      String? unitOf(ParsedMealItem item, String line) =>
+          validateParsedMealItems([item], statedIn: line).items.single.unit;
+
+      expect(
+        unitOf(
+          const ParsedMealItem(query: 'rice', quantity: 100, unit: 'g/ml'),
+          '100g rice',
+        ),
+        'g/ml',
+      );
+      expect(
+        unitOf(
+          const ParsedMealItem(query: 'milk', quantity: 8, unit: 'fl.oz'),
+          '8 oz milk',
+        ),
+        'fl.oz',
+      );
+      expect(
+        unitOf(
+          const ParsedMealItem(query: 'rice', quantity: 100, unit: 'ml'),
+          '100g rice',
+        ),
+        isNull,
+        reason: 'a different measure is not a spelling',
+      );
+    });
+
     test('mid-segment, a unit still has to stand on its own', () {
       String? unitOf(ParsedMealItem item, String line) =>
           validateParsedMealItems([item], statedIn: line).items.single.unit;

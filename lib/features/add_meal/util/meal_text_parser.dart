@@ -185,8 +185,18 @@ List<(double, String)> _statedAmounts(String input) => [
 bool _isStated(List<(double, String)> stated, double quantity, String unit) =>
     stated.any(
       (s) =>
-          s.$2 == unit && (s.$1 - quantity).abs() <= 1e-6 * s.$1.abs() + 1e-9,
+          _sameUnit(s.$2, unit) &&
+          (s.$1 - quantity).abs() <= 1e-6 * s.$1.abs() + 1e-9,
     );
+
+/// True when a reply's [unit] measures what the text's [stated] symbol does.
+/// The schema spells some measures twice — `g/ml` beside `g` and `ml`,
+/// `fl.oz` beside `oz`, which people write for milk as readily as for
+/// cheese — and a model picking the other spelling reported the same amount.
+bool _sameUnit(String stated, String unit) =>
+    stated == unit ||
+    (unit == 'g/ml' && (stated == 'g' || stated == 'ml')) ||
+    (unit == 'fl.oz' && stated == 'oz');
 
 /// A number and one of the [_unitSymbol] symbols, as [_leadingQuantity] and
 /// [_trailingQuantity] would read them: the number starts a segment or a
