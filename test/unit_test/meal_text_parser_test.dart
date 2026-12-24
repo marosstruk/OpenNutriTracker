@@ -493,7 +493,140 @@ void main() {
     test('`l` inside `Glas` is not a stated unit', () {
       // A substring test reports a unit here, which would keep the litre and
       // change nothing. The token test is the fix.
-      expect(textStatesAUnit('ein Glas Milch'), isFalse);
+      final result = validateParsedMealItems(const [
+        ParsedMealItem(query: 'Milch', quantity: 1, unit: 'l'),
+      ], statedIn: '1 Glas Milch');
+
+      expect(result.items.single.unit, isNull);
+    });
+
+    test('a unit stated after "und" is kept', () {
+      // The parser does not split on words, so `200 g` sat mid-segment
+      // behind a bare `1`. Only the ends were asked, the `g` was dropped,
+      // and the yoghurt became 200 servings with no warning.
+      final result = validateParsedMealItems(const [
+        ParsedMealItem(query: 'Eier', quantity: 2),
+        ParsedMealItem(query: 'Apfel', quantity: 1),
+        ParsedMealItem(query: 'Joghurt', quantity: 200, unit: 'g'),
+      ], statedIn: 'zwei Eier, 1 Apfel und 200 g Joghurt');
+
+      expect(result.items.last.unit, 'g');
+      expect(result.items.last.quantity, 200);
+    });
+
+    test('one stated unit does not vouch for another food', () {
+      // The toast's `100g` used to keep a `1 l` of milk nobody wrote.
+      final result = validateParsedMealItems(const [
+        ParsedMealItem(query: 'Milch', quantity: 1, unit: 'l'),
+        ParsedMealItem(query: 'Toast', quantity: 100, unit: 'g'),
+      ], statedIn: 'ein Glas Milch und 100g Toast');
+
+      final [milk, toast] = result.items;
+      expect(milk.unit, isNull);
+      expect(milk.quantity, 1);
+      expect(toast.unit, 'g');
+      expect(toast.quantity, 100);
+    });
+
+    test('a dropped weight is marked, not passed off as a count', () {
+      // `454 g` is the steak's real amount, but the text says `1 lb`, so the
+      // check cannot confirm it. As a bare count it was 454 servings.
+      final result = validateParsedMealItems(const [
+        ParsedMealItem(query: 'steak', quantity: 454, unit: 'g'),
+        ParsedMealItem(query: 'Milch', quantity: 1, unit: 'l'),
+        ParsedMealItem(query: 'Toast', quantity: 100, unit: 'g'),
+      ], statedIn: '1 lb steak, ein Glas Milch, 100g Toast');
+
+      final [steak, milk, toast] = result.items;
+      expect(steak.unit, isNull);
+      expect(steak.quantity, 454);
+      expect(steak.unitUnconfirmed, isTrue);
+      expect(milk.unitUnconfirmed, isTrue);
+      expect(toast.unitUnconfirmed, isFalse);
+    });
+
+    test('a dropped serving or unknown word stays a plain count', () {
+      // Neither measures anything, so the number was a count all along.
+      final result = validateParsedMealItems(const [
+        ParsedMealItem(query: 'Brot', quantity: 3, unit: 'serving'),
+        ParsedMealItem(query: 'Milch', quantity: 1, unit: 'Glas'),
+      ], statedIn: 'drei Scheiben Brot und ein Glas Milch');
+
+      for (final item in result.items) {
+        expect(item.unit, isNull);
+        expect(item.unitUnconfirmed, isFalse);
+      }
+    });
+
+    test('a stated amount still counts once converted', () {
+      final result = validateParsedMealItems(const [
+        ParsedMealItem(query: 'Kartoffeln', quantity: 1500, unit: 'g'),
+      ], statedIn: '1,5 kg Kartoffeln');
+
+      expect(result.items.single.unit, 'g');
+      expect(result.items.single.quantity, 1500);
+    });
+
+    test('the same amount in the schema\'s other spelling counts', () {
+      String? unitOf(ParsedMealItem item, String line) =>
+          validateParsedMealItems([item], statedIn: line).items.single.unit;
+
+      expect(
+        unitOf(
+          const ParsedMealItem(query: 'rice', quantity: 100, unit: 'g/ml'),
+          '100g rice',
+        ),
+        'g/ml',
+      );
+      expect(
+        unitOf(
+          const ParsedMealItem(query: 'milk', quantity: 8, unit: 'fl.oz'),
+          '8 oz milk',
+        ),
+        'fl.oz',
+      );
+      expect(
+        unitOf(
+          const ParsedMealItem(query: 'rice', quantity: 100, unit: 'ml'),
+          '100g rice',
+        ),
+        isNull,
+        reason: 'a different measure is not a spelling',
+      );
+    });
+
+    test('mid-segment, a unit still has to stand on its own', () {
+      String? unitOf(ParsedMealItem item, String line) =>
+          validateParsedMealItems([item], statedIn: line).items.single.unit;
+
+      expect(
+        unitOf(
+          const ParsedMealItem(query: 'yogurt', quantity: 200, unit: 'g'),
+          '2 eggs and 200 g yogurt',
+        ),
+        'g',
+      );
+      expect(
+        unitOf(
+          const ParsedMealItem(query: 'Milch', quantity: 0.5, unit: 'l'),
+          'Brot mit 0,5l Milch',
+        ),
+        'ml',
+      );
+      expect(
+        unitOf(
+          const ParsedMealItem(query: 'eggs', quantity: 2, unit: 'l'),
+          '2 large eggs and 1 Glas Milch',
+        ),
+        isNull,
+      );
+      expect(
+        unitOf(
+          const ParsedMealItem(query: 'potatoes', quantity: 3, unit: 'lb'),
+          '2 eggs and 3 lbs potatoes',
+        ),
+        isNull,
+      );
     });
 
     test('a stated unit is corroborated and kept', () {

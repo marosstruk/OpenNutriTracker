@@ -34,17 +34,29 @@ class ParsedMealItem {
   /// number. #864.
   final String? portion;
 
+  /// True when a model reported [quantity] as a weight or volume the typed
+  /// text does not state, so [validateParsedMealItems] removed the unit and
+  /// kept the number.
+  ///
+  /// That number may be a count the model dressed in a unit — `1 l` for
+  /// `ein Glas Milch` — or a real measurement the check could not confirm —
+  /// `454 g` for `1 lb steak`. Read as a count either way, the second
+  /// becomes 454 servings, so the review row asks for the unit instead of
+  /// guessing which it is.
+  final bool unitUnconfirmed;
+
   const ParsedMealItem({
     required this.query,
     this.quantity,
     this.unit,
     this.portion,
+    this.unitUnconfirmed = false,
   });
 
   @override
   String toString() =>
       'ParsedMealItem(query: $query, quantity: $quantity, unit: $unit, '
-      'portion: $portion)';
+      'portion: $portion, unitUnconfirmed: $unitUnconfirmed)';
 }
 
 /// One rejected segment, identified by its position in the input.
@@ -140,6 +152,83 @@ class MealTextParseResult {
   bool get hasErrors => errors.isNotEmpty;
 }
 
+/// Every number-and-unit [input] states, normalized as [parseMealText]
+/// normalizes them, so `1,5 l` is (1500, ml) and `1 lb` is grams.
+///
+/// What a unit in a model's reply is checked against. #977: for
+/// `ein Glas Milch` anthropic answered `1 l` and openai answered
+/// `unit: "Glas"`. Neither is in the input; the enum happened to contain
+/// one of them, so the app multiplied by a thousand and logged 470 kcal for
+/// a glass of milk, while the other was dropped as unrecognised and came out
+/// right. Which of two wrong answers is harmless should not be decided by
+/// what the enum happens to spell.
+///
+/// Looks anywhere in a segment, not just where [_leadingQuantity] and
+/// [_trailingQuantity] look: the parser does not split on words, so
+/// `zwei Eier, 1 Apfel und 200 g Joghurt` leaves `200 g` in the middle of a
+/// segment that starts with a bare `1`.
+///
+/// A token test, never a substring one: `l` occurs inside `Glas`, so a
+/// substring test finds a unit in exactly the phrase this exists to catch.
+/// The symbol has to follow a number and end there, so `1 Glas`,
+/// `2 large eggs` and `3 lbs` state no unit, here as in the parser.
+List<(double, String)> _statedAmounts(String input) => [
+  for (final segment in _segment(input))
+    for (final match in _statedQuantityAndUnit.allMatches(segment))
+      _normalizeUnitAndQuantity(
+        _parseQuantity(match.group(1)!),
+        match.group(2)!.toLowerCase(),
+      ),
+];
+
+/// True when [stated] holds [quantity] in [unit], both already normalized.
+bool _isStated(List<(double, String)> stated, double quantity, String unit) =>
+    stated.any(
+      (s) =>
+          _sameUnit(s.$2, unit) &&
+          (s.$1 - quantity).abs() <= 1e-6 * s.$1.abs() + 1e-9,
+    );
+
+/// True when a reply's [unit] measures what the text's [stated] symbol does.
+/// The schema spells some measures twice — `g/ml` beside `g` and `ml`,
+/// `fl.oz` beside `oz`, which people write for milk as readily as for
+/// cheese — and a model picking the other spelling reported the same amount.
+bool _sameUnit(String stated, String unit) =>
+    stated == unit ||
+    (unit == 'g/ml' && (stated == 'g' || stated == 'ml')) ||
+    (unit == 'fl.oz' && stated == 'oz');
+
+/// A number and one of the [_unitSymbol] symbols, as [_leadingQuantity] and
+/// [_trailingQuantity] would read them: the number starts a segment or a
+/// word, and the symbol is not the start of a longer word.
+final _statedQuantityAndUnit = RegExp(
+  '(?<=^|\\s|$_unspacedScript)($_number)\\s*($_unitSymbol)'
+  '(?=\$|[^\\p{L}\\p{N}]|$_unspacedScript)',
+  caseSensitive: false,
+  unicode: true,
+);
+
+/// True when [item] has no unit to check, or [stated] holds its amount in
+/// that unit, both normalized the same way.
+bool _unitIsStated(ParsedMealItem item, List<(double, String)> stated) {
+  final quantity = item.quantity;
+  final unit = item.unit?.toLowerCase();
+  if (unit == null || quantity == null || !quantity.isFinite) return true;
+  final (normalized, normalizedUnit) = _normalizeUnitAndQuantity(
+    quantity,
+    unit,
+  );
+  return _isStated(stated, normalized, normalizedUnit);
+}
+
+/// The units [validateParsedMealItems] keeps that measure a weight or a
+/// volume, once normalized. `serving` is a count already, so dropping it
+/// changes nothing a count would not.
+const _measures = {'g', 'ml', 'g/ml', 'oz', 'fl.oz'};
+
+bool _isMeasure(String unit) =>
+    _measures.contains(_normalizeUnitAndQuantity(1, unit.toLowerCase()).$2);
+
 /// Applies the bounds [parseMealText] enforces to items that were extracted
 /// somewhere else.
 ///
@@ -163,27 +252,6 @@ class MealTextParseResult {
 /// near-miss: `2 tbsp` becoming `2 g` is a thirteenfold under-count nobody
 /// is shown, whereas a bare `2` is a number the row already knows how to
 /// question.
-/// True when [input] actually carries a unit — a number with one of the
-/// [_unitSymbol] symbols against it, in any of its segments.
-///
-/// Asked of the text the *model* was given, so a unit in its reply can be
-/// checked against whether one was ever there to report. #977: for
-/// `ein Glas Milch` anthropic answered `1 l` and openai answered
-/// `unit: "Glas"`. Neither is in the input; the enum happened to contain
-/// one of them, so the app multiplied by a thousand and logged 470 kcal for
-/// a glass of milk, while the other was dropped as unrecognised and came out
-/// right. Which of two wrong answers is harmless should not be decided by
-/// what the enum happens to spell.
-///
-/// Reuses the parser's own segmentation and extraction rather than scanning
-/// for the symbols, and that is the whole point: `l` occurs inside `Glas`,
-/// so a substring test reports a unit in exactly the phrase this exists to
-/// catch. [_leadingQuantity] and [_trailingQuantity] only see a unit when a
-/// number is against it.
-bool textStatesAUnit(String input) => _segment(
-  input,
-).any((segment) => _extractQuantityAndUnit(segment).unit != null);
-
 MealTextParseResult validateParsedMealItems(
   List<ParsedMealItem> candidates, {
   String? statedIn,
@@ -195,19 +263,31 @@ MealTextParseResult validateParsedMealItems(
   // how openai's `unit: "Glas"` arrives at the right figure today, by being
   // unrecognised rather than by being right. #977.
   //
-  // Whole-input rather than per-item: a model's rows do not map onto text
-  // segments reliably enough to ask the question per row, and `100g Toast,
-  // 2 Eier` states a unit, so nothing there changes. It is a narrowing of
-  // today's behaviour, not a replacement for it.
-  if (statedIn != null && !textStatesAUnit(statedIn)) {
+  // Per item, by value: a unit stays only where the text states that same
+  // amount in it. A model's rows do not map onto the text's segments, but
+  // its numbers do — the rules it is given say to report them as written.
+  // Asking the whole line instead let one stated unit vouch for every row:
+  // in `ein Glas Milch und 100g Toast` the toast's `100g` kept a `1 l` of
+  // milk nobody wrote, the #977 failure back again.
+  //
+  // A dropped weight or volume is marked, never passed off as a count. The
+  // check cannot tell a made-up unit from a real amount it failed to
+  // confirm — `454 g` for `1 lb steak` — and on a food with a serving the
+  // bare number would log 454 servings with nothing to say so. Marked, the
+  // row asks for the unit and stays out of the batch until it has one.
+  if (statedIn != null) {
+    final stated = _statedAmounts(statedIn);
     candidates = [
       for (final c in candidates)
-        ParsedMealItem(
-          query: c.query,
-          quantity: c.quantity,
-          unit: null,
-          portion: c.portion,
-        ),
+        _unitIsStated(c, stated)
+            ? c
+            : ParsedMealItem(
+                query: c.query,
+                quantity: c.quantity,
+                unit: null,
+                portion: c.portion,
+                unitUnconfirmed: _isMeasure(c.unit!),
+              ),
     ];
   }
 
@@ -287,6 +367,7 @@ MealTextParseResult validateParsedMealItems(
         quantity: quantity,
         unit: keptUnit,
         portion: candidate.portion,
+        unitUnconfirmed: candidate.unitUnconfirmed,
       ),
     );
   }

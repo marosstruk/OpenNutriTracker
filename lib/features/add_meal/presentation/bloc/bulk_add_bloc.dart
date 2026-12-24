@@ -116,7 +116,7 @@ class BulkAddRow extends Equatable {
       isResolved ? resolved.candidates[selectedIndex] : null;
 
   /// The row's amount cannot be trusted to mean what the user typed, for
-  /// any of three reasons.
+  /// any of four reasons.
   ///
   /// **No unit was stated** and the matched food has no scalable serving, so
   /// there is nothing for the "2" in `2 eggs` to count (#622).
@@ -133,6 +133,11 @@ class BulkAddRow extends Equatable {
   /// and the bare-count rule logs `1 nut` = 1.2 g as a settled row. The
   /// user's word was discarded and a default took its place looking
   /// settled. Text path only; a photo miss stays quiet (#1159).
+  ///
+  /// **A model's weight or volume was not confirmed by the text**, so the
+  /// unit was removed and the number kept
+  /// ([ParsedMealItem.unitUnconfirmed]). Counted against a food with a
+  /// serving, `454 g` for `1 lb steak` would be 454 servings, settled.
   ///
   /// Any way the row is **held back from the batch** until the user
   /// settles it, and marked so the eye lands on the one row needing a
@@ -166,8 +171,10 @@ class BulkAddRow extends Equatable {
       (resolved.parsed.unit == null
           // Nothing stated, and nothing for the number to count — or a
           // portion named that the food's own rows do not hold, so the
-          // count fell to the default row instead.
-          ? meal?.servingQuantity == null ||
+          // count fell to the default row instead — or a weight the text
+          // did not confirm, which a count would misread.
+          ? resolved.parsed.unitUnconfirmed ||
+                meal?.servingQuantity == null ||
                 portionKeyMissed ||
                 // More servings than a recipe's batch makes. A count the
                 // user typed is the one to check: correcting it is how the
