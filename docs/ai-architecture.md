@@ -75,9 +75,14 @@ Each row's unit stays only if that text states the same amount in it: a number w
 against it, found anywhere in a segment, and compared after the same kg/l conversion, so a reply of
 `1500 g` for *"1,5 kg Kartoffeln"* counts as stated. A unit with no such match is dropped — before
 the kg/l conversion, because after it `1 l` is already 1000 ml and the number cannot be put back.
-The quantity survives, so the row arrives as a bare count, which the review screen resolves against
-the food's own serving: that is how the `Glas` answer reaches the right figure today, by being
-unrecognised rather than by being right.
+The quantity survives. Where the dropped unit was a weight or a volume, the row is marked "Check
+the unit for this amount" and stays out of the batch until the user picks a unit: the check cannot
+tell a unit made up for a count (`1 l` for a glass) from a real amount it failed to confirm (`454 g`
+for *"1 lb steak"*), and read as a count the second is 454 servings. That is the trade, made
+deliberately: a right row is sometimes asked about, and a wrong one is rarely logged without a word.
+A dropped `serving`, or a word the app does not know such as `Glas`, measured nothing, so its
+number stays a plain count that the review screen resolves against the food's own serving: that is
+how the `Glas` answer reaches the right figure, by being unrecognised rather than by being right.
 
 It goes by each row's amount, not by whether the line states a unit somewhere. A model's rows do
 not map onto the text's segments, but its numbers do: the rules it is given say to report them as

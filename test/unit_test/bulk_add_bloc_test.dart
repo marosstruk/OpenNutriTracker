@@ -623,6 +623,34 @@ void main() {
       expect(modelRow.amountNeedsCheck, isFalse);
     });
 
+    test('an unconfirmed weight is held back on a food with a serving', () {
+      // `454 g` for `1 lb steak`, its unit removed because the text says
+      // `lb`. Counted against a 200 g serving it would log 454 servings.
+      final steak = meal('Steak', servingQuantity: 200);
+      final row = BulkAddRow(
+        resolved: ResolvedMealItem(
+          parsed: const ParsedMealItem(
+            query: 'steak',
+            quantity: 454,
+            unitUnconfirmed: true,
+          ),
+          candidates: [steak],
+          selectedIndex: 0,
+          confidence: 0.9,
+        ),
+        selectedIndex: 0,
+        amountText: '454',
+        unit: 'serving',
+      );
+
+      expect(row.amountNeedsCheck, isTrue);
+      expect(row.willBeLogged, isFalse);
+
+      final settled = row.copyWith(unit: 'g', unitChosenByUser: true);
+      expect(settled.amountNeedsCheck, isFalse);
+      expect(settled.willBeLogged, isTrue);
+    });
+
     test('a serving that cannot be scaled is not offered as a unit', () async {
       // The trap this closes: the row is flagged, the user reads "check the
       // unit", picks the one that obviously means "two of them" — and the

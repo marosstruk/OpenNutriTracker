@@ -34,17 +34,29 @@ class ParsedMealItem {
   /// number. #864.
   final String? portion;
 
+  /// True when a model reported [quantity] as a weight or volume the typed
+  /// text does not state, so [validateParsedMealItems] removed the unit and
+  /// kept the number.
+  ///
+  /// That number may be a count the model dressed in a unit — `1 l` for
+  /// `ein Glas Milch` — or a real measurement the check could not confirm —
+  /// `454 g` for `1 lb steak`. Read as a count either way, the second
+  /// becomes 454 servings, so the review row asks for the unit instead of
+  /// guessing which it is.
+  final bool unitUnconfirmed;
+
   const ParsedMealItem({
     required this.query,
     this.quantity,
     this.unit,
     this.portion,
+    this.unitUnconfirmed = false,
   });
 
   @override
   String toString() =>
       'ParsedMealItem(query: $query, quantity: $quantity, unit: $unit, '
-      'portion: $portion)';
+      'portion: $portion, unitUnconfirmed: $unitUnconfirmed)';
 }
 
 /// One rejected segment, identified by its position in the input.
@@ -199,6 +211,14 @@ bool _unitIsStated(ParsedMealItem item, List<(double, String)> stated) {
   return _isStated(stated, normalized, normalizedUnit);
 }
 
+/// The units [validateParsedMealItems] keeps that measure a weight or a
+/// volume, once normalized. `serving` is a count already, so dropping it
+/// changes nothing a count would not.
+const _measures = {'g', 'ml', 'g/ml', 'oz', 'fl.oz'};
+
+bool _isMeasure(String unit) =>
+    _measures.contains(_normalizeUnitAndQuantity(1, unit.toLowerCase()).$2);
+
 /// Applies the bounds [parseMealText] enforces to items that were extracted
 /// somewhere else.
 ///
@@ -239,6 +259,12 @@ MealTextParseResult validateParsedMealItems(
   // Asking the whole line instead let one stated unit vouch for every row:
   // in `ein Glas Milch und 100g Toast` the toast's `100g` kept a `1 l` of
   // milk nobody wrote, the #977 failure back again.
+  //
+  // A dropped weight or volume is marked, never passed off as a count. The
+  // check cannot tell a made-up unit from a real amount it failed to
+  // confirm — `454 g` for `1 lb steak` — and on a food with a serving the
+  // bare number would log 454 servings with nothing to say so. Marked, the
+  // row asks for the unit and stays out of the batch until it has one.
   if (statedIn != null) {
     final stated = _statedAmounts(statedIn);
     candidates = [
@@ -250,6 +276,7 @@ MealTextParseResult validateParsedMealItems(
                 quantity: c.quantity,
                 unit: null,
                 portion: c.portion,
+                unitUnconfirmed: _isMeasure(c.unit!),
               ),
     ];
   }
@@ -330,6 +357,7 @@ MealTextParseResult validateParsedMealItems(
         quantity: quantity,
         unit: keptUnit,
         portion: candidate.portion,
+        unitUnconfirmed: candidate.unitUnconfirmed,
       ),
     );
   }

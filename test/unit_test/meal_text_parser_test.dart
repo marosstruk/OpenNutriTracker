@@ -528,6 +528,36 @@ void main() {
       expect(toast.quantity, 100);
     });
 
+    test('a dropped weight is marked, not passed off as a count', () {
+      // `454 g` is the steak's real amount, but the text says `1 lb`, so the
+      // check cannot confirm it. As a bare count it was 454 servings.
+      final result = validateParsedMealItems(const [
+        ParsedMealItem(query: 'steak', quantity: 454, unit: 'g'),
+        ParsedMealItem(query: 'Milch', quantity: 1, unit: 'l'),
+        ParsedMealItem(query: 'Toast', quantity: 100, unit: 'g'),
+      ], statedIn: '1 lb steak, ein Glas Milch, 100g Toast');
+
+      final [steak, milk, toast] = result.items;
+      expect(steak.unit, isNull);
+      expect(steak.quantity, 454);
+      expect(steak.unitUnconfirmed, isTrue);
+      expect(milk.unitUnconfirmed, isTrue);
+      expect(toast.unitUnconfirmed, isFalse);
+    });
+
+    test('a dropped serving or unknown word stays a plain count', () {
+      // Neither measures anything, so the number was a count all along.
+      final result = validateParsedMealItems(const [
+        ParsedMealItem(query: 'Brot', quantity: 3, unit: 'serving'),
+        ParsedMealItem(query: 'Milch', quantity: 1, unit: 'Glas'),
+      ], statedIn: 'drei Scheiben Brot und ein Glas Milch');
+
+      for (final item in result.items) {
+        expect(item.unit, isNull);
+        expect(item.unitUnconfirmed, isFalse);
+      }
+    });
+
     test('a stated amount still counts once converted', () {
       final result = validateParsedMealItems(const [
         ParsedMealItem(query: 'Kartoffeln', quantity: 1500, unit: 'g'),
