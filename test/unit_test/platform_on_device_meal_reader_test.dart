@@ -198,6 +198,29 @@ void main() {
       expect(potatoes.quantity, isNull);
     });
 
+    test('a 1 vouches only for the whole name it was written for', () async {
+      reply('''
+{"items": [
+  {"query": "chicken breast", "quantity": 1},
+  {"query": "chicken soup", "quantity": 1},
+  {"query": "applesauce", "quantity": 1},
+  {"query": "peaches", "quantity": 1},
+  {"query": "egg", "quantity": 1}
+]}''');
+
+      final [breast, soup, applesauce, peaches, egg] = (await reader.review(
+        '1 chicken breast with chicken soup, 1 apple with applesauce, '
+        '1 peach, 1 large egg',
+        draft,
+      )).items;
+
+      expect(breast.quantity, 1);
+      expect(soup.quantity, isNull);
+      expect(applesauce.quantity, isNull);
+      expect(peaches.quantity, 1, reason: 'a plural names the same food');
+      expect(egg.quantity, 1, reason: 'a word may come between');
+    });
+
     test('a decimal is not a 1', () async {
       reply('{"items": [{"query": "crackers", "quantity": 1}]}');
 

@@ -245,11 +245,13 @@ class PlatformOnDeviceMealReader implements OnDeviceMealReader {
   /// to a default it marks as not stated, as it does for the parser.
   ///
   /// A 1 stays when the line writes a `1` for that food — the number on its
-  /// own, not inside `0.1`, with the food's name among the next two words
-  /// and no comma or other number between — or with a household measure the
-  /// instructions name, which a model reports only when there is one to
-  /// report. One `1` used to vouch for every row, so in `1 egg with mashed
-  /// potatoes` the potatoes kept a count nobody gave them.
+  /// own, not inside `0.1`, followed by the food's whole name, which may
+  /// start a word later (`1 large egg`), with no comma or other number
+  /// between — or with a household measure the instructions name, which a
+  /// model reports only when there is one to report. One `1` used to vouch
+  /// for every row, so in `1 egg with mashed potatoes` the potatoes kept a
+  /// count nobody gave them, and a first-word prefix let `1 chicken breast`
+  /// vouch for `chicken soup` and `1 apple` for `applesauce`.
   ///
   /// It goes for `a banana` too, whose `a` cannot be told from no amount at
   /// all without a word list per language; that row lands on the banana's
@@ -277,28 +279,48 @@ class PlatformOnDeviceMealReader implements OnDeviceMealReader {
     );
   }
 
-  /// True when [tokens] hold a `1` followed, within two words and before
-  /// any separator or other number, by the first word of [food].
+  /// True when [tokens] hold a `1` followed by every word of [food], in
+  /// order, starting at the next word or the one after, and with no
+  /// separator or other number before it.
   static bool _writesOneFor(List<String> tokens, String food) {
-    final name = _letterRun.firstMatch(food.toLowerCase())?.group(0);
-    if (name == null) return false;
+    final name = [
+      for (final match in _token.allMatches(food.toLowerCase()))
+        if (_letterRun.hasMatch(match.group(0)!)) match.group(0)!,
+    ];
+    if (name.isEmpty) return false;
     for (var i = 0; i < tokens.length; i++) {
       if (tokens[i] != '1') continue;
-      var words = 0;
-      for (var j = i + 1; j < tokens.length && words < 2; j++) {
-        final token = tokens[j];
-        if (!_letterRun.hasMatch(token)) break;
-        words++;
-        if (_sameWord(token, name)) return true;
+      for (var start = i + 1; start <= i + 2; start++) {
+        if (_namesAt(tokens, start, name)) return true;
+        if (start >= tokens.length || !_letterRun.hasMatch(tokens[start])) {
+          break;
+        }
       }
     }
     return false;
   }
 
-  /// The same word, or one the other's plural: `egg` and `eggs`.
+  /// True when [tokens] from [start] on are the words of [name].
+  static bool _namesAt(List<String> tokens, int start, List<String> name) {
+    if (start + name.length > tokens.length) return false;
+    for (var k = 0; k < name.length; k++) {
+      if (!_sameWord(tokens[start + k], name[k])) return false;
+    }
+    return true;
+  }
+
+  /// The same word, or one is the other's English plural: `egg` and `eggs`,
+  /// `peach` and `peaches`, `berry` and `berries`. Never a longer word, so
+  /// `apple` is not `applesauce`; in other languages the words must match
+  /// as written, and a miss only costs the count.
   static bool _sameWord(String a, String b) =>
-      a == b ||
-      (a.length >= 3 && b.length >= 3 && (a.startsWith(b) || b.startsWith(a)));
+      a == b || _isPluralOf(a, b) || _isPluralOf(b, a);
+
+  static bool _isPluralOf(String plural, String word) =>
+      plural == '${word}s' ||
+      plural == '${word}es' ||
+      (word.endsWith('y') &&
+          plural == '${word.substring(0, word.length - 1)}ies');
 
   /// The measures [instructions] lists, their short forms, and the
   /// containers a meal is counted in. `piece` and `serving` are left out: the

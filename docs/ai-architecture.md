@@ -256,14 +256,16 @@ took about two seconds.
 **A count of 1 needs something in the line behind it.** The model put a count on 32 of the 42
 foods whose line gave no amount, every one of them 1, and a bare count takes the food's own
 portion: *"mashed potato’s"* became one 450 g pack, shown as settled. So a 1 stays only when the
-line writes a `1` for that food — a whole number, not the one in `0.1`, with the food's name among
-the next two words — or with a household measure the model names (*"a slice"*, *"a glass"*). One
-`1` does not vouch for the rest of the line: in *"1 egg with mashed potatoes"* only the egg keeps
-its count. Any other 1 is dropped and the row falls back to the food's serving, or to a default
-marked as not stated, as for the parser. Measured again, at most 2 of the 42 such foods kept a
-count. The cost is the `a` in *"a banana"*, which cannot be told from no amount without a word list
-per language: 16 of the 36 stated amounts come through as numbers, against 29 before, and the rest
-land on that fallback.
+line writes a `1` for that food — a whole number, not the one in `0.1`, followed by the food's
+whole name, which may start a word later (*"1 large egg"*) and may be its English plural — or with
+a household measure the model names (*"a slice"*, *"a glass"*). One `1` does not vouch for the
+rest of the line: in *"1 egg with mashed potatoes"* only the egg keeps its count, and neither
+*"1 chicken breast"* nor *"1 apple"* vouches for *chicken soup* or *applesauce*. Any other 1 is
+dropped and the row falls back to the food's serving, or to a default marked as not stated, as for
+the parser. Replayed over the recorded answers, 1 of the 46 foods whose line gave no amount kept a
+count. The cost is the `a` in *"a banana"*, or *"a coke"* in a line whose `1` is the rice's, which
+cannot be told from no amount without a word list per language: 15 of the 36 stated amounts come
+through as numbers, against 29 before, and the rest land on that fallback.
 
 **It passes the same gates as a hosted model.** It generates against `mealItemsToolSchema`, with
 only the list of foods in front, converted to Apple's guided-generation schema, so it has nowhere
