@@ -459,6 +459,47 @@ void main() {
       expect(backing.store, {'AiAssistHiddenTag': 'true'});
       expect(await storage.isHidden(), isTrue);
     });
+
+    test('keeps Apple Intelligence switched off', () async {
+      seedEverything();
+      await storage.setOnDeviceEnabled(false);
+
+      await storage.clearAll();
+
+      expect(await storage.isOnDeviceEnabled(), isFalse);
+    });
+  });
+
+  group('Use Apple Intelligence', () {
+    test('is on until switched off, and apart from hiding', () async {
+      expect(await storage.isOnDeviceEnabled(), isTrue);
+
+      await storage.setHidden(true);
+      expect(await storage.isOnDeviceEnabled(), isTrue);
+
+      await storage.setOnDeviceEnabled(false);
+      expect(await storage.isOnDeviceEnabled(), isFalse);
+      expect(await storage.isHidden(), isTrue);
+
+      await storage.setOnDeviceEnabled(true);
+      expect(await storage.isOnDeviceEnabled(), isTrue);
+      expect(backing.store['AiOnDeviceTag'], 'on');
+    });
+
+    test('starts off for someone who had already hidden the AI features, '
+        'and stays their choice after', () async {
+      // #1518: hiding them before this model existed was a choice of no AI.
+      await storage.setHidden(true);
+
+      expect(await storage.isOnDeviceEnabled(), isFalse);
+
+      // Settled once: showing the features again does not switch it on.
+      await storage.setHidden(false);
+      expect(await storage.isOnDeviceEnabled(), isFalse);
+
+      await storage.setOnDeviceEnabled(true);
+      expect(await storage.isOnDeviceEnabled(), isTrue);
+    });
   });
 
   group('hiding the AI features (#1518)', () {

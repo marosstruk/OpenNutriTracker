@@ -138,12 +138,34 @@ class _BulkAddScreenState extends State<BulkAddScreen> {
   ///
   /// And not to someone who hid the AI features (#1518): they have found
   /// it, and asked not to be offered it.
+  ///
+  /// Nor where the device's own model already reads the line: "a model can
+  /// read this for you" would be an offer of something already happening.
   late Future<bool> _modelUnknown = _resolveModelUnknown();
 
   Future<bool> _resolveModelUnknown() async {
+    // Read before the first await, while the context is certainly usable.
+    final localeCode = Localizations.localeOf(context).languageCode;
     final storage = locator<AiCredentialStorage>();
+    // Asked ahead of the hidden check: the device's model has a switch of
+    // its own, and still reads while the AI features are hidden.
+    final readsOnDevice = await _readsOnDevice(localeCode);
     if (await storage.isHidden()) return false;
-    return !await storage.hasAnyUsableProvider();
+    if (await storage.hasAnyUsableProvider()) return false;
+    return !readsOnDevice;
+  }
+
+  /// Whether the device's own model may read a line here, and if so, starts
+  /// loading it, which [ReadMealTextUseCase.prewarmOnDevice] does only when
+  /// no configured model would read first — so the first read does not also
+  /// wait for the model to load. Absent from the locator in widget tests,
+  /// which then read exactly as before.
+  Future<bool> _readsOnDevice(String localeCode) async {
+    if (!locator.isRegistered<ReadMealTextUseCase>()) return false;
+    final reader = locator<ReadMealTextUseCase>();
+    if (!await reader.readsOnDevice(localeCode: localeCode)) return false;
+    unawaited(reader.prewarmOnDevice(localeCode: localeCode));
+    return true;
   }
 
   /// Where a photo would actually go, **and the name the sheet gives it**.
@@ -714,8 +736,19 @@ class _BulkAddScreenState extends State<BulkAddScreen> {
       // words are the point.
       return SingleChildScrollView(child: _buildModelHint(context));
     }
+
+    // A model failure that will still be true tomorrow gets said out loud,
+    // even though the rows below are perfectly usable fallback output. The
+    // alternative is what a Pixel 6 actually did with a mistyped key: a
+    // plausible screen, a silent 401 on every request, and nothing anywhere
+    // to suggest the feature was not running.
+    final failure = state.modelFailure;
+
     if (state.rows.isEmpty) {
-      return _withModelHint(
+      // The same notices as above a list of rows: a rejected key followed by
+      // an empty answer from the device's model still owes the user both
+      // the failure and what read the line.
+      final empty = _withModelHint(
         context,
         _centeredMessage(context, switch (state) {
           // A bad segment explains itself; that outranks either generic line.
@@ -733,6 +766,12 @@ class _BulkAddScreenState extends State<BulkAddScreen> {
           _ => S.of(context).bulkAddNothingToLogLabel,
         }),
       );
+      final attributed = state.source == BulkAddReadSource.onDeviceModel
+          ? _onDeviceNotice(context, empty, failure)
+          : empty;
+      return failure == null
+          ? attributed
+          : _failureNotice(context, attributed, failure);
     }
 
     // The list is the labelled surface, not each child — row identifiers
@@ -752,63 +791,15 @@ class _BulkAddScreenState extends State<BulkAddScreen> {
       ),
     );
 
-    // A model failure that will still be true tomorrow gets said out loud,
-    // even though the rows below are perfectly usable parser output. The
-    // alternative is what a Pixel 6 actually did with a mistyped key: a
-    // plausible screen, a silent 401 on every request, and nothing anywhere
-    // to suggest the feature was not running.
-    final failure = state.modelFailure;
-    if (failure != null) {
-      return _noticeAbove(
-        context,
-        list,
-        // The icon tracks the text. A key-off glyph beside "you are out of
-        // credit" contradicts the sentence next to it, and the whole point
-        // of telling these failures apart is not to send someone to fix the
-        // one thing that is not broken.
-        icon: switch (failure) {
-          MealTextModelFailure.auth => Icons.key_off_rounded,
-          MealTextModelFailure.unsupported => Icons.block_rounded,
-          MealTextModelFailure.billing => Icons.credit_card_off_rounded,
-          // Not a network glyph, for the same reason the sentence is not
-          // about a network: the connection was fine and the clock ran out.
-          MealTextModelFailure.timeout => Icons.timer_off_rounded,
-          // A lock, not a broken plug. Nothing failed to connect — the app
-          // declined to send in the clear.
-          MealTextModelFailure.insecureDestination => Icons.lock_outline,
-        },
-        text: switch (failure) {
-          MealTextModelFailure.auth =>
-            S.of(context).bulkAddModelKeyRejectedLabel,
-          MealTextModelFailure.unsupported =>
-            S.of(context).bulkAddModelUnsupportedLabel,
-          MealTextModelFailure.billing =>
-            S.of(context).bulkAddModelNoCreditLabel,
-          MealTextModelFailure.timeout =>
-            S.of(context).bulkAddModelTimedOutLabel,
-          MealTextModelFailure.insecureDestination =>
-            S.of(context).bulkAddModelInsecureServerLabel,
-        },
-        // Coloured as a warning, unlike the neutral "read by AI" banner:
-        // this one is asking the user to go and change something.
-        emphasised: true,
-        // #777: the advice used to be the tail of the sentence, and the tail
-        // is what a three-line cap ate. It is a control now, so it cannot be
-        // truncated at any text scale — and every one of these failures is
-        // answered in the same place.
-        //
-        // #852: which is why it asks for that place by name. Plain Settings
-        // opens on Units & Energy and the AI row is four category groups
-        // below it, so the recovery from "your server did not answer in
-        // time" used to end in a hunt through a long list. The failure kind
-        // does not appear here on purpose: the auth, unsupported, billing,
-        // timeout and insecure-destination cases are all fixed in this one
-        // dialog, so they all ask for the same thing.
-        action: () => _openAiSettings(context),
-      );
-    }
+    final rows = state.source == BulkAddReadSource.onDeviceModel
+        ? _onDeviceNotice(context, list, failure)
+        : list;
+    if (failure != null) return _failureNotice(context, rows, failure);
 
-    if (state.source == BulkAddReadSource.parser) return list;
+    if (state.source == BulkAddReadSource.parser ||
+        state.source == BulkAddReadSource.onDeviceModel) {
+      return rows;
+    }
 
     // Shown above the rows, not inside one. A model read the whole input, so
     // the caution belongs to the batch — and the confirmation step is only
@@ -829,6 +820,77 @@ class _BulkAddScreenState extends State<BulkAddScreen> {
     );
   }
 
+  /// What read the line, when it was the device's own model.
+  ///
+  /// The device's own model can read the line after the configured one
+  /// failed, so both notices may be owed at once: the failure because it is
+  /// the user's to fix, and what read the rows because they are about to
+  /// confirm them. Its own identifier, since the two can be on screen
+  /// together.
+  Widget _onDeviceNotice(
+    BuildContext context,
+    Widget child,
+    MealTextModelFailure? failure,
+  ) => _noticeAbove(
+    context,
+    child,
+    icon: Icons.auto_awesome_rounded,
+    text: failure == null
+        ? S.of(context).bulkAddReadOnDeviceLabel
+        : S.of(context).bulkAddReadOnDeviceInsteadLabel,
+    identifier: 'bulk-add-on-device-notice',
+  );
+
+  /// Why the configured model did not read the line, above [child].
+  Widget _failureNotice(
+    BuildContext context,
+    Widget child,
+    MealTextModelFailure failure,
+  ) => _noticeAbove(
+    context,
+    child,
+    // The icon tracks the text. A key-off glyph beside "you are out of
+    // credit" contradicts the sentence next to it, and the whole point
+    // of telling these failures apart is not to send someone to fix the
+    // one thing that is not broken.
+    icon: switch (failure) {
+      MealTextModelFailure.auth => Icons.key_off_rounded,
+      MealTextModelFailure.unsupported => Icons.block_rounded,
+      MealTextModelFailure.billing => Icons.credit_card_off_rounded,
+      // Not a network glyph, for the same reason the sentence is not
+      // about a network: the connection was fine and the clock ran out.
+      MealTextModelFailure.timeout => Icons.timer_off_rounded,
+      // A lock, not a broken plug. Nothing failed to connect — the app
+      // declined to send in the clear.
+      MealTextModelFailure.insecureDestination => Icons.lock_outline,
+    },
+    text: switch (failure) {
+      MealTextModelFailure.auth => S.of(context).bulkAddModelKeyRejectedLabel,
+      MealTextModelFailure.unsupported =>
+        S.of(context).bulkAddModelUnsupportedLabel,
+      MealTextModelFailure.billing => S.of(context).bulkAddModelNoCreditLabel,
+      MealTextModelFailure.timeout => S.of(context).bulkAddModelTimedOutLabel,
+      MealTextModelFailure.insecureDestination =>
+        S.of(context).bulkAddModelInsecureServerLabel,
+    },
+    // Coloured as a warning, unlike the neutral "read by AI" banner:
+    // this one is asking the user to go and change something.
+    emphasised: true,
+    // #777: the advice used to be the tail of the sentence, and the tail
+    // is what a three-line cap ate. It is a control now, so it cannot be
+    // truncated at any text scale — and every one of these failures is
+    // answered in the same place.
+    //
+    // #852: which is why it asks for that place by name. Plain Settings
+    // opens on Units & Energy and the AI row is four category groups
+    // below it, so the recovery from "your server did not answer in
+    // time" used to end in a hunt through a long list. The failure kind
+    // does not appear here on purpose: the auth, unsupported, billing,
+    // timeout and insecure-destination cases are all fixed in this one
+    // dialog, so they all ask for the same thing.
+    action: () => _openAiSettings(context),
+  );
+
   /// A one-line banner above the rows. The caution belongs to the batch, not
   /// to any single row, so it sits above the list rather than inside it.
   Widget _noticeAbove(
@@ -838,6 +900,7 @@ class _BulkAddScreenState extends State<BulkAddScreen> {
     required String text,
     bool emphasised = false,
     VoidCallback? action,
+    String identifier = 'bulk-add-model-notice',
   }) {
     final scheme = Theme.of(context).colorScheme;
     // The ceiling is a share of what this widget was actually given, not of
@@ -847,7 +910,7 @@ class _BulkAddScreenState extends State<BulkAddScreen> {
       builder: (context, constraints) => Column(
         children: [
           Semantics(
-            identifier: 'bulk-add-model-notice',
+            identifier: identifier,
             child: Container(
               width: double.infinity,
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
@@ -1098,6 +1161,16 @@ class _BulkAddScreenState extends State<BulkAddScreen> {
                   if (meal?.brands != null)
                     Text(
                       meal!.brands!,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  // Beside any warning rather than instead of one: it says
+                  // who changed the words searched for, not whether the
+                  // match is right.
+                  if (row.resolved.respelledFrom != null)
+                    Text(
+                      S.of(context).bulkAddRespelledLabel,
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: theme.colorScheme.onSurfaceVariant,
                       ),

@@ -37,6 +37,7 @@ import 'package:opennutritracker/features/settings/presentation/widgets/food_sou
 import 'package:opennutritracker/features/settings/presentation/widgets/health_sync_screen.dart';
 import 'package:opennutritracker/features/settings/presentation/widgets/nutrient_visibility_screen.dart';
 import 'package:opennutritracker/core/utils/ai_credential_storage.dart';
+import 'package:opennutritracker/features/add_meal/domain/on_device_meal_reader.dart';
 import 'package:opennutritracker/features/add_meal/domain/usecase/run_ai_endpoint_probe_usecase.dart';
 import 'package:opennutritracker/features/settings/presentation/widgets/ai_assist_dialog.dart';
 import 'package:opennutritracker/generated/l10n.dart';
@@ -115,6 +116,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
   /// open, and closing it leaves a second behind.
   bool _routeRequestHandled = false;
 
+  /// What the device last said about Apple Intelligence, for
+  /// [_onDeviceLocale]. Null until it has answered, and the switch stays
+  /// out of the list until it says the device can run the model.
+  OnDeviceModelAvailability? _onDeviceAvailability;
+  String? _onDeviceLocale;
+  bool _onDeviceEnabled = true;
+
+  /// Asks again when the app comes back to the front: the subtitle may have
+  /// sent the user to the Settings app to switch Apple Intelligence on.
+  late final AppLifecycleListener _lifecycle;
+
   @override
   void initState() {
     _aiCredentials = locator<AiCredentialStorage>();
@@ -127,6 +139,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _trendsBloc = locator<TrendsBloc>();
     super.initState();
     _refreshAiAssistState();
+    _lifecycle = AppLifecycleListener(
+      onResume: () {
+        final localeCode = _onDeviceLocale;
+        if (localeCode != null) unawaited(_refreshOnDeviceState(localeCode));
+      },
+    );
     // SettingsBloc is registered as a singleton so the previous
     // SettingsLoadedState survives across screen visits. The cache
     // count and on-disk size in particular are written in the
@@ -135,6 +153,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
     // leaves stale values on the screen for the rest of the session.
     // Refresh on every entry instead.
     _settingsBloc.add(LoadSettingsEvent());
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
   }
 
   /// Whether a route was covering this screen's own the last time we looked.
@@ -164,6 +188,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     _reloadOnReturn();
+    // Again when the app's language changes: whether the model supports it
+    // is part of the answer.
+    final localeCode = Localizations.localeOf(context).languageCode;
+    if (localeCode != _onDeviceLocale) {
+      _onDeviceLocale = localeCode;
+      unawaited(_refreshOnDeviceState(localeCode));
+    }
     if (_routeRequestHandled || widget.embedded) return;
     _routeRequestHandled = true;
     final arguments = ModalRoute.of(context)?.settings.arguments;
@@ -443,6 +474,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       await _refreshAiAssistState();
                     },
                   ),
+                  // A switch of its own rather than part of the one above:
+                  // that one hides what talks to a provider, and this model
+                  // talks to none. Only where the device can run it.
+                  if (_onDeviceSupported)
+                    _SettingsSwitchTile(
+                      identifier: 'settings-use-apple-intelligence',
+                      palette: palette,
+                      icon: Icons.memory_rounded,
+                      title: S.of(context).settingsUseAppleIntelligenceLabel,
+                      subtitle: _onDeviceSubtitle(context),
+                      value: _onDeviceEnabled,
+                      onChanged: (bool value) async {
+                        setState(() => _onDeviceEnabled = value);
+                        await _aiCredentials.setOnDeviceEnabled(value);
+                      },
+                    ),
                   // #160 follow-up: lets the user pick which nutrients show
                   // on the diary's daily nutrient panel. Lives next to the
                   // meal-detail micronutrient toggle above; both shape what
@@ -1102,6 +1149,46 @@ class _SettingsScreenState extends State<SettingsScreen> {
       MaterialPageRoute<void>(builder: (_) => const NutrientVisibilityScreen()),
     );
   }
+
+  Future<void> _refreshOnDeviceState(String localeCode) async {
+    // Absent in widget tests that do not register it, which then show no
+    // switch, as on a device that cannot run the model.
+    if (!locator.isRegistered<OnDeviceMealReader>()) return;
+    final availability = await locator<OnDeviceMealReader>().availability(
+      localeCode: localeCode,
+    );
+    final enabled = await _aiCredentials.isOnDeviceEnabled();
+    if (!mounted) return;
+    setState(() {
+      _onDeviceAvailability = availability;
+      _onDeviceEnabled = enabled;
+    });
+  }
+
+  /// Whether this device can run Apple Intelligence at all. Switched off in
+  /// the Settings app, still downloading, or not in the app's language all
+  /// count — the subtitle says which — because the switch is a choice that
+  /// can be made before the model is ready.
+  bool get _onDeviceSupported => switch (_onDeviceAvailability) {
+    OnDeviceModelAvailability.available ||
+    OnDeviceModelAvailability.appleIntelligenceNotEnabled ||
+    OnDeviceModelAvailability.modelNotReady ||
+    OnDeviceModelAvailability.unsupportedLocale => true,
+    OnDeviceModelAvailability.deviceNotEligible ||
+    OnDeviceModelAvailability.unavailable ||
+    null => false,
+  };
+
+  String _onDeviceSubtitle(BuildContext context) =>
+      switch (_onDeviceAvailability) {
+        OnDeviceModelAvailability.appleIntelligenceNotEnabled =>
+          S.of(context).settingsAppleIntelligenceOffSubtitle,
+        OnDeviceModelAvailability.modelNotReady =>
+          S.of(context).settingsAppleIntelligenceNotReadySubtitle,
+        OnDeviceModelAvailability.unsupportedLocale =>
+          S.of(context).settingsAppleIntelligenceLanguageSubtitle,
+        _ => S.of(context).settingsUseAppleIntelligenceSubtitle,
+      };
 
   Future<void> _refreshAiAssistState() async {
     final summary = await _aiCredentials.readSummary();
