@@ -243,33 +243,32 @@ class ReadMealTextUseCase {
   /// be one to one: a parser row more than one reviewed row could be, or a
   /// reviewed row more than one parser row could be — `100g rice, 200g rice`
   /// read as one `rice` — gives nothing back, and the model's own amounts
-  /// stand.
+  /// stand. Parser rows with no amount count towards that too: in
+  /// `100g rice, rice pudding` a model that dropped the rice leaves
+  /// `rice pudding`, which is the pudding's row as much as the rice's, and
+  /// must not take the rice's 100 g.
   static MealTextParseResult _keepMeasuredAmounts(
     MealTextParseResult reviewed,
     MealTextParseResult draft,
   ) {
-    final measured = [
-      for (final item in draft.items)
-        if (item.unit != null) item,
-    ];
-    if (measured.isEmpty) return reviewed;
+    if (!draft.items.any((item) => item.unit != null)) return reviewed;
     final items = [...reviewed.items];
     final names = [for (final item in items) _words(item.query)];
     final covering = [
-      for (final source in measured)
+      for (final source in draft.items)
         [
           for (var i = 0; i < items.length; i++)
             if (_hasRun(names[i], _words(source.query))) i,
         ],
     ];
     var restored = false;
-    for (var m = 0; m < measured.length; m++) {
-      if (covering[m].length != 1) continue;
-      final target = covering[m].single;
+    for (var d = 0; d < draft.items.length; d++) {
+      final source = draft.items[d];
+      if (source.unit == null || covering[d].length != 1) continue;
+      final target = covering[d].single;
       if (covering.where((rows) => rows.contains(target)).length != 1) {
         continue;
       }
-      final source = measured[m];
       final item = items[target];
       if (item.quantity == source.quantity &&
           item.unit == source.unit &&

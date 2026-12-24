@@ -631,6 +631,25 @@ void main() {
       expect(reading.result.items.single.quantity, 300);
     });
 
+    test('a food the model dropped does not lend its amount to another '
+        'that names it', () async {
+      // The parser reads `rice` at 100 g and `rice pudding` at nothing.
+      // The model kept only the pudding, whose name holds `rice`.
+      onDevice = _FakeOnDevice(
+        result: const MealTextParseResult(
+          items: [ParsedMealItem(query: 'rice pudding')],
+          errors: [],
+        ),
+      );
+
+      final reading = await useCaseOnDevice(
+        unused,
+      ).read('100g rice, rice pudding');
+
+      expect(reading.result.items.single.quantity, isNull);
+      expect(reading.result.items.single.unit, isNull);
+    });
+
     test('is warmed only when it will be the first to read', () async {
       await useCaseOnDevice(unused).prewarmOnDevice();
       expect(onDevice.prewarms, 1);
