@@ -206,6 +206,18 @@ void main() {
       expect(result.items.single.quantity, isNull);
     });
 
+    test('a total it cannot confirm comes back marked', () async {
+      // `100g rice, 200g rice` merged into one row: the text states neither
+      // 300 nor its unit. Unmarked, 300 is a count: 300 servings of rice.
+      reply('{"items": [{"query": "rice", "quantity": 300, "unit": "g"}]}');
+
+      final result = await reader.review('100g rice, 200g rice', draft);
+
+      expect(result.items.single.quantity, 300);
+      expect(result.items.single.unit, isNull);
+      expect(result.items.single.unitUnconfirmed, isTrue);
+    });
+
     test('a native failure carries its code and not the line', () async {
       answer((call) async => throw PlatformException(code: 'guardrail'));
 

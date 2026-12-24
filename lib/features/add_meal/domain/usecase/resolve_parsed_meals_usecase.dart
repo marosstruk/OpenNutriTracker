@@ -192,6 +192,7 @@ class ResolveParsedMealsUseCase {
             quantity: item.quantity,
             unit: item.unit,
             portion: item.portion,
+            unitUnconfirmed: item.unitUnconfirmed,
           ),
           mayRespell: false,
         );

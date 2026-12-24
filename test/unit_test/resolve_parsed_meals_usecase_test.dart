@@ -667,6 +667,30 @@ void main() {
       expect(respeller.locales, ['en']);
     });
 
+    test('keeps a weight it could not confirm marked', () async {
+      // The retry rebuilds the item. Losing the mark there turns `454 g`
+      // for `1 lb chicken snitzchel` back into 454 servings.
+      final resolver = ResolveParsedMealsUseCase(
+        _FakeSearch(
+          off: {
+            'chicken schnitzel': [meal('Chicken Schnitzel')],
+          },
+        ),
+        correctFoodName: _Respeller({'chicken snitzchel': 'chicken schnitzel'}),
+      );
+
+      final [row] = await resolver.resolve(const [
+        ParsedMealItem(
+          query: 'chicken snitzchel',
+          quantity: 454,
+          unitUnconfirmed: true,
+        ),
+      ]);
+
+      expect(row.respelledFrom, 'chicken snitzchel');
+      expect(row.parsed.unitUnconfirmed, isTrue);
+    });
+
     test('keeps what was typed when the respelling finds nothing '
         'either', () async {
       final respeller = _Respeller({'snitzchel': 'schnitzel'});
